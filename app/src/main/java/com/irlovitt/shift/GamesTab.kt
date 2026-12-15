@@ -67,6 +67,9 @@ fun GamesTab(refreshKey: Int) {
     var emulatorsOpen by remember { mutableStateOf(false) }
     var settingUp by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<Game?>(null) }
+    val androidGames by produceState(initialValue = emptyList<TvApp>(), refreshKey) {
+        value = withContext(Dispatchers.IO) { runCatching { androidGames(context) }.getOrDefault(emptyList()) }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (uri != null) {
@@ -97,7 +100,6 @@ fun GamesTab(refreshKey: Int) {
             DialogButton("Emulators", Modifier.width(170.dp)) { emulatorsOpen = true }
             if (access) DialogButton("Add a drive", Modifier.width(180.dp)) { pickDrive() }
             if (retroArch != null) DialogButton("Open RetroArch", Modifier.width(200.dp)) { GameLibrary.openRetroArch(context) }
-            DialogButton("Cloud and Android games", Modifier.width(280.dp)) { openAppstoreSearch(context, "games") }
         }
 
         val list = games
@@ -124,6 +126,7 @@ fun GamesTab(refreshKey: Int) {
                     list.groupBy { it.console }.toSortedMap(compareBy { it.ordinal }).forEach { (console, consoleGames) ->
                         item(key = console.name) { GameRow("${console.label} (${consoleGames.size})", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }) { details = it } }
                     }
+                    item(key = "android") { AndroidGamesRow(androidGames) }
                 }
             }
         }
@@ -326,5 +329,55 @@ private fun GameDetails(game: Game, onPlay: () -> Unit, onClose: () -> Unit) {
             }
         }
         LaunchedEffect(Unit) { runCatching { play.requestFocus() } }
+    }
+}
+
+/** Android games installed on the TV: apps that declare themselves games, plus Amazon Luna. */
+private fun androidGames(context: Context): List<TvApp> {
+    val pm = context.packageManager
+    return InstalledApps.load(context).filter { app ->
+        if (app.packageName == "com.amazon.spiral" || app.packageName.startsWith("com.retroarch")) return@filter app.packageName == "com.amazon.spiral"
+        val info = runCatching { pm.getApplicationInfo(app.packageName, 0) }.getOrNull() ?: return@filter false
+        @Suppress("DEPRECATION")
+        info.category == android.content.pm.ApplicationInfo.CATEGORY_GAME || info.flags and android.content.pm.ApplicationInfo.FLAG_IS_GAME != 0
+    }
+}
+
+/** Opens the Amazon Appstore app itself (its search links don't work on every Fire TV). */
+private fun openAppstore(context: Context) {
+    if (!InstalledApps.launch(context, "com.amazon.venezia")) openAppstoreSearch(context, "games")
+}
+
+@Composable
+private fun AndroidGamesRow(games: List<TvApp>) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Android and cloud games", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+            items(games, key = { it.packageName }) { app ->
+                AppGameTile(app.label, app.art) { InstalledApps.launch(context, app.packageName) }
+            }
+            item(key = "more") { AppGameTile("+  Get more games", null) { openAppstore(context) } }
+        }
+        if (games.isEmpty()) Text("Games you install from the Appstore show up here. Amazon Luna streams games with no download.", color = QuietText)
+    }
+}
+
+@Composable
+private fun AppGameTile(label: String, art: ImageBitmap?, onClick: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(240.dp)) {
+        Surface(
+            onClick = onClick,
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
+            modifier = Modifier.size(width = 240.dp, height = 135.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                if (art != null) Image(art, contentDescription = label, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                else Text(label, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+            }
+        }
+        if (art != null) Text(label, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
     }
 }
