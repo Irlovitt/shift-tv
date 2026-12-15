@@ -3,3 +3,4 @@
 -keep class com.limelight.nvstream.** { *; }
 -keep class com.limelight.binding.** { *; }
 -dontwarn org.jcodec.**
+-dontwarn javax.jmdns.**
