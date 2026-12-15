@@ -52,7 +52,7 @@ fun SystemStatsSection(snapshot: SystemSnapshot?) {
         Meter(snapshot.memPercent, warn = snapshot.memPercent >= 85)
         val cpu = snapshot.cpuSpeedPercent
         if (cpu != null) {
-            StatLine("CPU speed", "$cpu% of max (${snapshot.coreMaxMhz} MHz)")
+            StatLine("CPU clock speed (not usage)", "$cpu% of max (${snapshot.coreMaxMhz} MHz)")
             Meter(cpu, warn = cpu >= 90)
             StatLine("Cores", snapshot.coreMhz.joinToString("  ") { if (it == 0) "idle" else "$it" } + " MHz")
         } else {
@@ -76,7 +76,7 @@ fun StatsOverlay(snapshot: SystemSnapshot?, modifier: Modifier = Modifier) {
     ) {
         val cpu = snapshot.cpuSpeedPercent
         OverlayLine("RAM ${snapshot.memPercent}%  ${snapshot.memUsedMb}/${snapshot.memTotalMb} MB")
-        OverlayLine(if (cpu != null) "CPU speed $cpu%" else "CPU n/a")
+        OverlayLine(if (cpu != null) "CPU clock $cpu%" else "CPU n/a")
         snapshot.tempC?.let { OverlayLine(String.format(Locale.US, "%.0f °C", it)) }
         OverlayLine("↓ ${formatKbps(snapshot.downKbps)}  ↑ ${formatKbps(snapshot.upKbps)}")
     }
