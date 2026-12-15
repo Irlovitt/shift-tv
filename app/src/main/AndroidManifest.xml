@@ -82,6 +82,18 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".GameActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Shift.Game" />
+        <activity
+            android:name=".PauseMenuActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Shift.Overlay" />
         <receiver
             android:name=".UpdateStatusReceiver"
             android:exported="false" />

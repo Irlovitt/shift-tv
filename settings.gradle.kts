@@ -11,6 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // LibretroDroid (the emulator engine) is published on JitPack.
+        maven { url = uri("https://jitpack.io") }
     }
 }
 

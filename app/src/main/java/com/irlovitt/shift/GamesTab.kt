@@ -45,28 +45,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The Games tab: installs RetroArch if needed, reads games from USB, and launches each game
- * straight into play. RetroArch only shows up once, to download cores.
+ * The Games tab: reads games from USB and plays them inside Shift. The emulator for each console
+ * downloads itself the first time one of its games is played. RetroArch is optional (PSP for now).
  */
 @Composable
 fun GamesTab(refreshKey: Int) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("shift", Context.MODE_PRIVATE) }
     val retroArch = remember(refreshKey) { GameLibrary.retroArch(context) }
-    if (retroArch == null) { GamesEmpty(); return }
-
     var access by remember(refreshKey) { mutableStateOf(GameLibrary.hasStorageAccess(context)) }
     var rescan by remember { mutableIntStateOf(0) }
     val games by produceState<List<Game>?>(initialValue = null, access, rescan, refreshKey) {
         value = if (access) withContext(Dispatchers.IO) { runCatching { GameLibrary.scan(context) }.getOrDefault(emptyList()) } else emptyList()
     }
-    var coresHelp by remember { mutableStateOf(false) }
-    var coresDone by remember { mutableStateOf(prefs.getBoolean("cores_done", false)) }
     var recent by remember { mutableStateOf(prefs.getString("recent_games", "").orEmpty().split('\n').filter { it.isNotBlank() }) }
     var message by remember { mutableStateOf<String?>(null) }
 
     fun play(game: Game) {
-        if (!GameLibrary.launch(context, game)) { message = "Couldn't start RetroArch."; return }
+        when {
+            Cores.builtIn(game.console) -> GameActivity.start(context, game)
+            retroArch != null -> if (!GameLibrary.launch(context, game)) { message = "Couldn't start RetroArch."; return }
+            else -> { message = "${game.console.label} games aren't built into Shift yet. For now they need RetroArch installed."; return }
+        }
         recent = (listOf(game.path) + recent.filter { it != game.path }).take(12)
         prefs.edit().putString("recent_games", recent.joinToString("\n")).apply()
     }
@@ -74,8 +74,7 @@ fun GamesTab(refreshKey: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DialogButton("Rescan USB", Modifier.width(180.dp)) { rescan++ }
-            DialogButton("Set up cores", Modifier.width(180.dp)) { coresHelp = true }
-            DialogButton("Open RetroArch", Modifier.width(200.dp)) { GameLibrary.openRetroArch(context) }
+            if (retroArch != null) DialogButton("Open RetroArch", Modifier.width(200.dp)) { GameLibrary.openRetroArch(context) }
             DialogButton("Cloud and Android games", Modifier.width(280.dp)) { openAppstoreSearch(context, "games") }
         }
 
@@ -85,24 +84,16 @@ fun GamesTab(refreshKey: Int) {
                 "Let Shift read your USB stick",
                 "Fire TV's own switch for this is broken (choosing All Files just bounces back), so grant it once from your computer:\n" +
                     "adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow\n" +
-                    "adb shell appops set com.retroarch MANAGE_EXTERNAL_STORAGE allow\n" +
                     "Then choose Check again.",
                 "Check again",
             ) { access = GameLibrary.hasStorageAccess(context); if (!access) message = "Not allowed yet. Run the commands shown, then choose Check again." }
             list == null -> Text("Looking for games…", color = QuietText)
             list.isEmpty() -> SetupCard(
                 "No games found",
-                "Put games on a USB stick in one folder per console, named like nes, snes, n64, gb, gbc, gba, genesis, ps1, psp or arcade. Plug it into the TV and choose Rescan USB.",
+                "Put games on a USB stick in one folder per console, named like nes, snes, n64, gb, gbc, gba, genesis, ps1 or arcade. Plug it into the TV and choose Rescan USB. Each console's emulator downloads itself the first time you play.",
                 "Rescan USB",
             ) { rescan++ }
             else -> {
-                if (!coresDone) {
-                    SetupCard(
-                        "One-time step: add cores",
-                        "RetroArch needs a small \"core\" for each console before games will start. Choose Set up cores to see exactly which ones you need.",
-                        "Set up cores",
-                    ) { coresHelp = true }
-                }
                 val byPath = list.associateBy { it.path }
                 val recentGames = recent.mapNotNull { byPath[it] }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -115,19 +106,6 @@ fun GamesTab(refreshKey: Int) {
         }
     }
 
-    if (coresHelp) {
-        val needed = games.orEmpty().map { it.console.coreName }.distinct().ifEmpty { Console.entries.map { it.coreName }.distinct() }
-        ShiftDialog(title = "Set up cores (once)", onDismiss = { coresHelp = false }, width = 620.dp) { focus ->
-            Text("1. Choose Open RetroArch.\n2. Go to Main Menu → Online Updater → Core Downloader.\n3. Install each of these:", color = Color.White)
-            Text(needed.joinToString("\n") { "•  $it" }, color = Accent)
-            Text("4. Press Home to come back to Shift. From then on, games open straight from here.", color = Color.White)
-            DialogButton("Open RetroArch", Modifier.focusRequesterIf(focus, true)) { coresHelp = false; GameLibrary.openRetroArch(context) }
-            DialogButton("I've installed them") {
-                coresHelp = false; coresDone = true
-                prefs.edit().putBoolean("cores_done", true).apply()
-            }
-        }
-    }
     message?.let { text ->
         ShiftDialog(title = "Games", onDismiss = { message = null }) { focus ->
             Text(text, color = Color.White)
