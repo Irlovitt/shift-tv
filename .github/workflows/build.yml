@@ -25,6 +25,13 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      - name: Install the NDK and Moonlight's prebuilt libraries (PC streaming engine)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
+          curl -fsSL -o deps.zip https://github.com/moonlight-stream/moonlight-mobile-deps/releases/download/v1/moonlight-android-deps.zip
+          mkdir -p libs && unzip -q -o deps.zip -d libs && rm deps.zip
+          ls libs
+
       # Release builds are optimized (R8, no debug checks), which matters a lot on a budget TV.
       - name: Build release APK
         run: gradle --no-daemon assembleRelease

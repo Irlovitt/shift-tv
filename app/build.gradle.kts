@@ -43,6 +43,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "17"
@@ -71,5 +72,7 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("com.github.Swordfish90:LibretroDroid:0.14.0")
     implementation("dev.mobile:dadb:2.0.0")
+    implementation(project(":stream"))
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

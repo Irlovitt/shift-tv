@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Shift"
 include(":app")
+include(":stream")
