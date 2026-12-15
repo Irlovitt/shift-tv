@@ -137,11 +137,11 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                 when (Section.entries[selected]) {
                     Section.Home -> HomeSection(state, apps, entries, focused, tileActions)
                     Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
-                    Section.Movies -> Placeholder("Movies from your Plex, Jellyfin and Emby servers will appear here.")
-                    Section.Shows -> Placeholder("Shows from your Plex, Jellyfin and Emby servers will appear here.")
-                    Section.Music -> Placeholder("Music from your Plex, Jellyfin and Emby libraries will appear here.")
-                    Section.LiveTv -> Placeholder("The Live TV guide will appear here.")
-                    Section.Games -> Placeholder("Your game library will appear here.")
+                    Section.Movies -> MoviesEmpty("movies")
+                    Section.Shows -> MoviesEmpty("shows")
+                    Section.Music -> MusicEmpty()
+                    Section.LiveTv -> LiveTvEmpty()
+                    Section.Games -> GamesEmpty()
                 }
             }
 

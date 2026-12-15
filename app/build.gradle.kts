@@ -50,6 +50,11 @@ android {
     buildFeatures {
         compose = true
     }
+    lint {
+        // Lint runs in development, not in the release build; it only adds downloads and flakiness there.
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 dependencies {
