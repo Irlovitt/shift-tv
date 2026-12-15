@@ -3,3 +3,9 @@
 -keepclassmembers class * {
     @androidx.lifecycle.OnLifecycleEvent *;
 }
+
+# dadb (ADB client for one-press setup) and okio.
+-keep class dadb.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**

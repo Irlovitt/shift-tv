@@ -64,6 +64,7 @@ fun GamesTab(refreshKey: Int) {
     var recent by remember { mutableStateOf(prefs.getString("recent_games", "").orEmpty().split('\n').filter { it.isNotBlank() }) }
     var message by remember { mutableStateOf<String?>(null) }
     var emulatorsOpen by remember { mutableStateOf(false) }
+    var settingUp by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (uri != null) {
@@ -101,13 +102,12 @@ fun GamesTab(refreshKey: Int) {
         when {
             !access -> SetupCard(
                 "Let Shift read your USB stick",
-                "Choose Pick USB drive, select your USB drive in the list, then choose Use this folder (or Allow). Shift remembers it.\n" +
-                    "If that doesn't work on this TV, run this once from your computer, then choose Check again:\n" +
-                    "adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow",
-                "Pick USB drive",
+                "Fire TV hides this permission, so Shift turns it on itself through the TV's ADB debugging (the same setting your computer used). " +
+                    "Choose Set up with one press, then OK on the box that appears.",
+                "Set up with one press",
                 secondLabel = "Check again",
                 onSecond = { access = GameLibrary.hasAnyAccess(context); if (access) rescan++ else message = "Not allowed yet." },
-            ) { pickDrive() }
+            ) { settingUp = true }
             list == null -> Text("Looking for games…", color = QuietText)
             list.isEmpty() -> SetupCard(
                 "No games found",
@@ -127,6 +127,11 @@ fun GamesTab(refreshKey: Int) {
         }
     }
 
+    if (settingUp) OnePressSetupDialog { ok ->
+        settingUp = false
+        access = GameLibrary.hasAnyAccess(context)
+        if (ok && access) rescan++
+    }
     if (emulatorsOpen) EmulatorsDialog(retroArch) { emulatorsOpen = false }
     message?.let { text ->
         ShiftDialog(title = "Games", onDismiss = { message = null }) { focus ->

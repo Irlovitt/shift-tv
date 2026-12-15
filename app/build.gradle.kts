@@ -70,5 +70,6 @@ dependencies {
     // Installs Compose's bundled performance profiles so the TV pre-compiles hot code paths.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("com.github.Swordfish90:LibretroDroid:0.14.0")
+    implementation("dev.mobile:dadb:2.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

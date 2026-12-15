@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 /** Slide-in panel from the right: profiles, volume and shortcuts. */
 @Composable
 fun QuickPanel(state: ShiftState) {
+    var settingUpPerms by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
@@ -134,6 +135,10 @@ fun QuickPanel(state: ShiftState) {
                 state.panelOpen = false
                 state.networkOpen = true
             }
+
+            SectionLabel("Permissions")
+            DialogButton("Set up Shift's permissions (one press)") { settingUpPerms = true }
+            if (settingUpPerms) OnePressSetupDialog { settingUpPerms = false }
 
             SectionLabel("System")
             val snapshot by rememberSystemSnapshot()

@@ -1,0 +1,98 @@
+package com.irlovitt.shift
+
+import android.content.Context
+import dadb.AdbKeyPair
+import dadb.Dadb
+import java.io.File
+import androidx.compose.ui.unit.dp
+import java.net.ConnectException
+
+/**
+ * One-press setup: Shift connects to the TV's own ADB debugging (the same thing a computer uses)
+ * and grants itself the permissions Fire OS hides. The TV asks once to allow the connection.
+ */
+object SelfSetup {
+    private fun commands(pkg: String) = listOf(
+        "appops set $pkg MANAGE_EXTERNAL_STORAGE allow",
+        "appops set $pkg GET_USAGE_STATS allow",
+        "appops set $pkg REQUEST_INSTALL_PACKAGES allow",
+        "pm grant $pkg android.permission.ACCESS_FINE_LOCATION",
+        "pm grant $pkg android.permission.BLUETOOTH_CONNECT",
+        "pm grant $pkg android.permission.BLUETOOTH_SCAN",
+    )
+
+    sealed class Result {
+        object Done : Result()
+        object DebuggingOff : Result()
+        class Failed(val reason: String) : Result()
+    }
+
+    private fun keyPair(context: Context): AdbKeyPair {
+        val dir = File(context.filesDir, "adb").apply { mkdirs() }
+        val priv = File(dir, "adbkey")
+        val pub = File(dir, "adbkey.pub")
+        if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub)
+        return AdbKeyPair.read(priv, pub)
+    }
+
+    /** Runs the grants. Blocks until the viewer answers the TV's "Allow debugging?" prompt. Call off the main thread. */
+    fun run(context: Context): Result {
+        val keys = runCatching { keyPair(context) }.getOrElse { return Result.Failed("Couldn't create a key: ${it.message}") }
+        val hosts = listOf("127.0.0.1", "localhost")
+        var lastError: Throwable? = null
+        for (host in hosts) {
+            try {
+                Dadb.create(host, 5555, keys, connectTimeout = 5_000, socketTimeout = 90_000).use { adb ->
+                    commands(context.packageName).forEach { cmd -> adb.shell(cmd) }
+                }
+                return Result.Done
+            } catch (e: Throwable) {
+                lastError = e
+                if (e is ConnectException || e.cause is ConnectException) continue
+            }
+        }
+        val e = lastError
+        return if (e is ConnectException || e?.cause is ConnectException) Result.DebuggingOff
+        else Result.Failed(e?.message ?: "unknown error")
+    }
+}
+
+/** Runs [SelfSetup] with a dialog that tells the viewer what to press on the TV's prompt. */
+@androidx.compose.runtime.Composable
+fun OnePressSetupDialog(onFinished: (Boolean) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var result by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<SelfSetup.Result?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SelfSetup.run(context) }
+    }
+    val r = result
+    ShiftDialog(title = "Setting up Shift", onDismiss = { if (r != null) onFinished(r is SelfSetup.Result.Done) }, width = 560.dp) { focus ->
+        when (r) {
+            null -> {
+                androidx.tv.material3.Text(
+                    "A box will ask to allow USB debugging. Tick \"Always allow from this computer\", then choose OK. " +
+                        "That lets Shift turn on its own permissions (USB games, recently used apps, installs, Wi-Fi name).",
+                    color = androidx.compose.ui.graphics.Color.White,
+                )
+                androidx.tv.material3.Text("Waiting for your answer…", color = QuietText)
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.focusRequesterIf(focus, false))
+            }
+            SelfSetup.Result.Done -> {
+                androidx.tv.material3.Text("Done. Shift now has the permissions it needs. You can turn ADB debugging off again in Fire TV settings if you like.", color = androidx.compose.ui.graphics.Color.White)
+                DialogButton("OK", androidx.compose.ui.Modifier.focusRequesterIf(focus, true)) { onFinished(true) }
+            }
+            SelfSetup.Result.DebuggingOff -> {
+                androidx.tv.material3.Text(
+                    "ADB debugging is off. Turn it on in Fire TV Settings → My Fire TV → Developer options → ADB debugging, then try again. " +
+                        "(If Developer options is missing, open My Fire TV → About and press OK on the TV's name 7 times.)",
+                    color = androidx.compose.ui.graphics.Color.White,
+                )
+                DialogButton("OK", androidx.compose.ui.Modifier.focusRequesterIf(focus, true)) { onFinished(false) }
+            }
+            is SelfSetup.Result.Failed -> {
+                androidx.tv.material3.Text("Setup didn't finish: ${r.reason}. If you chose Cancel on the prompt, try again and choose OK.", color = androidx.compose.ui.graphics.Color.White)
+                DialogButton("OK", androidx.compose.ui.Modifier.focusRequesterIf(focus, true)) { onFinished(false) }
+            }
+        }
+    }
+}
