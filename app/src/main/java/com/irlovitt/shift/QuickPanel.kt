@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,11 +43,15 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Slide-in panel from the right: profiles, volume and shortcuts. */
 @Composable
 fun QuickPanel(state: ShiftState) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
     var adding by remember { mutableStateOf(false) }
     var closingApps by remember { mutableStateOf(false) }
@@ -125,6 +130,32 @@ fun QuickPanel(state: ShiftState) {
             DialogButton("Close apps") { closingApps = true }
             DialogButton("Stats on screen: ${if (state.statsOverlay) "On" else "Off"}") {
                 state.updateStatsOverlay(!state.statsOverlay)
+            }
+
+            SectionLabel("Shift updates")
+            val update = state.update
+            val progress = state.updateProgress
+            Text(
+                when {
+                    progress != null -> "Downloading update… $progress%"
+                    update != null -> "Build ${update.versionCode} is available (you have ${Updater.installedVersionCode(context)})."
+                    else -> "Up to date (build ${Updater.installedVersionCode(context)})."
+                },
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            DialogButton(if (update != null) "Update now" else "Check for updates") {
+                if (progress != null) return@DialogButton
+                scope.launch {
+                    val target = update ?: withContext(Dispatchers.IO) { Updater.check(context) }.also { state.update = it }
+                    if (target != null) {
+                        state.updateProgress = 0
+                        withContext(Dispatchers.IO) {
+                            Updater.downloadAndInstall(context, target) { p -> scope.launch { state.updateProgress = p } }
+                        }
+                        state.updateProgress = null
+                    }
+                }
             }
 
             SectionLabel("Remote button test")

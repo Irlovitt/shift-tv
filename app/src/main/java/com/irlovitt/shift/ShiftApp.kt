@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +82,14 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
     val context = LocalContext.current
     val apps by produceState(initialValue = emptyList<TvApp>(), refreshKey) {
         value = withContext(Dispatchers.IO) { InstalledApps.load(context) }
+    }
+
+    // Checks GitHub for a newer Shift build on start and every 6 hours.
+    LaunchedEffect(Unit) {
+        while (true) {
+            withContext(Dispatchers.IO) { Updater.check(context) }?.let { state.update = it }
+            delay(6 * 60 * 60 * 1000L)
+        }
     }
     val arrangement = state.arrangement
     val entries = remember(apps, arrangement) { arrange(apps, arrangement) }
@@ -277,6 +286,10 @@ private fun TopBar(state: ShiftState, selected: Int, onSelect: (Int) -> Unit) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(TileColor, CircleShape)) {
                 Text("⚙", color = Color.White, fontSize = 20.sp)
             }
+        }
+        state.update?.let {
+            Spacer(Modifier.width(12.dp))
+            Text("Update ready", color = Accent, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.width(16.dp))
         Clock()

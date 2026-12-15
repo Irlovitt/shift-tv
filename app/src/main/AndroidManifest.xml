@@ -19,6 +19,9 @@
     <!-- Android only reveals the Wi-Fi network name with location access; granted over ADB if wanted. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- Updater: installs new Shift builds (Android asks to confirm each one). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Lets the app options menu open Android's uninstall prompt. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
@@ -62,6 +65,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".UpdateStatusReceiver"
+            android:exported="false" />
 
         <!-- Firewall: blocks chosen apps' internet access locally with Android's VPN feature. -->
         <service

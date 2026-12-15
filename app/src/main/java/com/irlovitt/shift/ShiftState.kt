@@ -24,6 +24,11 @@ class ShiftState(private val store: Store) {
     var editorOpen by mutableStateOf(false)
     var networkOpen by mutableStateOf(false)
 
+    /** A newer Shift build found on GitHub, or null when up to date. */
+    var update by mutableStateOf<UpdateInfo?>(null)
+    /** Download progress 0-100 while updating, or null. */
+    var updateProgress by mutableStateOf<Int?>(null)
+
     /** The last remote button Shift received, shown in the quick panel's button test. */
     var lastKey by mutableStateOf<String?>(null)
 

@@ -47,7 +47,10 @@ jobs:
           tag_name: latest
           name: Latest build
           prerelease: true
-          body: "Newest Shift build from main (run ${{ github.run_number }}). Install shift.apk."
+          # Shift's updater reads the versionCode line to know whether this build is newer.
+          body: |
+            Newest Shift build from main. Install shift.apk.
+            versionCode: ${{ github.run_number }}
           files: shift.apk
 
       - name: Attach APK to versioned release
