@@ -180,19 +180,23 @@ private fun GameRow(title: String, games: List<Game>, onPlay: (Game) -> Unit) {
 private fun GameTile(game: Game, onClick: () -> Unit) {
     val context = LocalContext.current
     val art by produceState<ImageBitmap?>(initialValue = null, game.path) {
-        value = withContext(Dispatchers.IO) { GameMeta.boxArt(context, game, maxPx = 300) }
+        value = withContext(Dispatchers.IO) { GameMeta.boxArt(context, game, maxPx = 360) }
     }
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
-        modifier = Modifier.size(width = 150.dp, height = 200.dp),
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            val image = art
+    // Each console's box has its own shape (SNES is wide, NES and Genesis are tall);
+    // size the tile to it, or to the art itself, and never crop.
+    val image = art
+    val aspect = image?.let { (it.width.toFloat() / it.height).coerceIn(0.55f, 1.6f) } ?: boxAspect(game.console)
+    val artHeight = 180.dp
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(artHeight * aspect)) {
+        Surface(
+            onClick = onClick,
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
+            modifier = Modifier.size(width = artHeight * aspect, height = artHeight),
+        ) {
             if (image != null) {
-                Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Image(image, contentDescription = GameLibrary.cleanTitle(game.title), contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             } else {
                 Column(
                     verticalArrangement = Arrangement.Center,
@@ -210,18 +214,23 @@ private fun GameTile(game: Game, onClick: () -> Unit) {
                     )
                 }
             }
-            if (image != null) {
-                Text(
-                    GameLibrary.cleanTitle(game.title),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.fillMaxWidth().background(Color(0xCC000000)).padding(6.dp).height(18.dp),
-                )
-            }
         }
+        Text(
+            GameLibrary.cleanTitle(game.title),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
+}
+
+/** Width ÷ height of each console's (North American) box. */
+private fun boxAspect(c: Console) = when (c) {
+    Console.SNES, Console.N64 -> 1.38f
+    Console.GB, Console.GBC, Console.GBA, Console.PS1 -> 1.0f
+    Console.PSP -> 0.58f
+    else -> 0.72f
 }
 
 /** Lists downloaded emulators so they can be removed; saves are kept. */
