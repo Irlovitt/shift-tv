@@ -69,7 +69,7 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private val Accent = Color(0xFF4F8CFF)
+val Accent = Color(0xFF4F8CFF)
 private val Background = Color(0xFF101418)
 private val TileColor = Color(0xFF1E252D)
 
@@ -141,7 +141,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                     Section.Shows -> MoviesEmpty("shows")
                     Section.Music -> MusicEmpty()
                     Section.LiveTv -> LiveTvEmpty()
-                    Section.Games -> GamesEmpty()
+                    Section.Games -> GamesTab(refreshKey)
                 }
             }
 

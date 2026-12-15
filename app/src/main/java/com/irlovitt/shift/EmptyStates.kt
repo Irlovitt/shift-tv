@@ -193,11 +193,11 @@ fun LiveTvEmpty() = EmptySection(
     ),
     addLabel = "Add channels",
     options = listOf(
-        AddOption("Scan antenna channels", "Runs the TV's channel scan for over-the-air stations.") {
-            openPackage(it, "com.amazon.tv.channelscan", "com.amazon.tv.livetv")
+        AddOption("Scan antenna channels", "Opens the TV's channel scan for over-the-air stations.") {
+            Antenna.scan(it)
         },
         AddOption("Watch antenna channels", "Opens the TV's Live TV guide.") {
-            if (!openPackage(it, "com.amazon.tv.livetv")) openAppstoreSearch(it, "Live TV")
+            Antenna.watch(it)
         },
         AddOption("Free streaming channels", "Pluto TV, Tubi and Plex free channels; opens or installs the app.") {
             openOrFind(it, "tv.pluto.android", "Pluto TV")
@@ -208,7 +208,7 @@ fun LiveTvEmpty() = EmptySection(
 @Composable
 fun GamesEmpty() = EmptySection(
     title = "No games yet",
-    body = "Games come from a USB stick (played with RetroArch), Android games you install, and cloud gaming. Shift's game library scanner is coming in a future update.",
+    body = "Shift plays games from a USB stick through RetroArch, which it downloads for you. After that, your games show up here by console and start with one press.",
     steps = listOf(
         "Choose + Add games, then RetroArch. Shift downloads and installs it for you.",
         "Put your games on a USB stick in one folder per console, for example /nes, /snes, /ps1.",
