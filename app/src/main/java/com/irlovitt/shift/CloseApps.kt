@@ -51,17 +51,24 @@ fun CloseAppsDialog(onDismiss: () -> Unit) {
         value = withContext(Dispatchers.IO) { AppCloser.list(context) }
     }
     val usageAccess = remember { AppCloser.hasUsageAccess(context) }
+    val totalKb = remember { AppCloser.totalMemoryKb(context) }
+    val memory by produceState<Map<String, Long>?>(initialValue = null, reloadKey) {
+        value = withContext(Dispatchers.IO) { AppCloser.memoryByPackage(context) }
+    }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var closing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
 
-    ShiftDialog(title = "Close apps", onDismiss = onDismiss, width = 560.dp) { first ->
+    ShiftDialog(title = "Close apps", onDismiss = onDismiss, width = 720.dp) { first ->
         Text(
             if (usageAccess) "Apps used in the last 12 hours, most recent first." else "All apps. Grant usage access over ADB to list only recently used apps.",
             color = QuietText,
             style = MaterialTheme.typography.bodySmall,
         )
         result?.let { Text(it, color = Color.White) }
+        if (memory == null && SelfSetup.isSetUp(context).not()) {
+            Text("To see each app's memory, run Set up Shift's permissions in the quick panel.", color = QuietText, style = MaterialTheme.typography.bodySmall)
+        }
 
         val list = apps
         Column(
@@ -76,6 +83,8 @@ fun CloseAppsDialog(onDismiss: () -> Unit) {
                     AppCheckRow(
                         item = item,
                         checked = pkg in selected,
+                        memoryKb = memory?.let { it[pkg] ?: 0L },
+                        totalKb = totalKb,
                         modifier = Modifier.focusRequesterIf(first, index == 0),
                     ) {
                         selected = if (pkg in selected) selected - pkg else selected + pkg
@@ -118,7 +127,14 @@ fun CloseAppsDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun AppCheckRow(item: ClosableApp, checked: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+private fun AppCheckRow(
+    item: ClosableApp,
+    checked: Boolean,
+    memoryKb: Long?,
+    totalKb: Long,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit,
+) {
     Surface(
         onClick = onToggle,
         shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(10.dp)),
@@ -149,7 +165,28 @@ private fun AppCheckRow(item: ClosableApp, checked: Boolean, modifier: Modifier 
                     )
                 }
             }
-            Box(modifier = Modifier.width(1.dp))
+            if (memoryKb != null) MemoryBar(memoryKb, totalKb)
+        }
+    }
+}
+
+/** Memory used by one app: MB, share of the TV's memory, and a bar (amber over 10%, red over 20%). */
+@Composable
+private fun MemoryBar(kb: Long, totalKb: Long) {
+    val fraction = if (totalKb > 0) (kb.toFloat() / totalKb).coerceIn(0f, 1f) else 0f
+    val color = when {
+        fraction >= 0.20f -> Color(0xFFE5534B)
+        fraction >= 0.10f -> Color(0xFFE5A54B)
+        else -> Color(0xFF4F8CFF)
+    }
+    Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(150.dp)) {
+        Text(
+            if (kb == 0L) "Not running" else "${kb / 1024} MB \u00b7 ${(fraction * 100).toInt().coerceAtLeast(1)}%",
+            color = if (kb == 0L) QuietText else Color.White,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Box(Modifier.padding(top = 4.dp).width(150.dp).height(6.dp).background(Color(0xFF3A4550), RoundedCornerShape(3.dp))) {
+            if (kb > 0) Box(Modifier.width(150.dp * fraction.coerceAtLeast(0.02f)).height(6.dp).background(color, RoundedCornerShape(3.dp)))
         }
     }
 }

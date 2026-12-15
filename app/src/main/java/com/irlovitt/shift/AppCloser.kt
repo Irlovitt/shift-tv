@@ -45,11 +45,34 @@ object AppCloser {
             .sortedByDescending { it.lastUsedMs }
     }
 
+    /**
+     * Memory each app is using right now, in KB (PSS, all of its processes), keyed by package.
+     * Needs one-press setup, since Android hides other apps' memory; null without it.
+     */
+    fun memoryByPackage(context: Context): Map<String, Long>? {
+        val out = SelfSetup.shell(context, "dumpsys meminfo -c")?.firstOrNull() ?: return null
+        val totals = mutableMapOf<String, Long>()
+        out.lineSequence().filter { it.startsWith("proc,") }.forEach { line ->
+            val parts = line.split(',')
+            val pkg = parts.getOrNull(2)?.substringBefore(':') ?: return@forEach
+            val kb = parts.getOrNull(4)?.toLongOrNull() ?: return@forEach
+            totals[pkg] = (totals[pkg] ?: 0L) + kb
+        }
+        return totals
+    }
+
+    fun totalMemoryKb(context: Context): Long {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        return ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem / 1024
+    }
+
     /** Closes the given apps and returns roughly how many MB of memory came back. */
     fun close(context: Context, packages: Collection<String>): Long {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val before = availableMb(am)
-        packages.forEach { pkg -> runCatching { am.killBackgroundProcesses(pkg) } }
+        // With one-press setup, fully stop the apps; otherwise ask Android to clear their background work.
+        val forced = SelfSetup.shell(context, *packages.map { "am force-stop $it" }.toTypedArray()) != null
+        if (!forced) packages.forEach { pkg -> runCatching { am.killBackgroundProcesses(pkg) } }
         Thread.sleep(800)
         return (availableMb(am) - before).coerceAtLeast(0)
     }

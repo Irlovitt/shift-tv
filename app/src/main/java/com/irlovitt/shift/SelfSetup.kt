@@ -66,6 +66,17 @@ object SelfSetup {
         }.getOrDefault(false)
     }
 
+    /** Runs shell commands over ADB and returns each one's output, or null if ADB isn't usable. Call off the main thread. */
+    fun shell(context: Context, vararg commands: String): List<String>? {
+        if (!isSetUp(context)) return null
+        val keys = runCatching { keyPair(context) }.getOrNull() ?: return null
+        return runCatching {
+            Dadb.create("127.0.0.1", 5555, keys, connectTimeout = 3_000, socketTimeout = 30_000).use { adb ->
+                commands.map { adb.shell(it).allOutput }
+            }
+        }.getOrNull()
+    }
+
     /** Runs the grants. Blocks until the viewer answers the TV's "Allow debugging?" prompt. Call off the main thread. */
     fun run(context: Context): Result {
         val keys = runCatching { keyPair(context) }.getOrElse { return Result.Failed("Couldn't create a key: ${it.message}") }
