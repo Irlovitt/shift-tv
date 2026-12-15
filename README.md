@@ -4,6 +4,9 @@ A lightweight, server-first, ad-free home screen for Fire TV. Shift runs on top 
 
 **Status:** early. Working today:
 
+
+**Design principle:** Shift is the all-in-one interface. When you ask for something that needs another app, Shift installs it and sets it up as far as Android allows (direct download where the app is open source, otherwise straight to its Appstore page), then brings you back to Shift. Android still asks you to confirm each install.
+
 - Tabs, clock, and an Apps tab and Home row that list and open your installed apps
 - Arranging apps: hold OK on a tile to move it, put it in a folder, hide it, see app info or uninstall
 - Profiles with their own app layouts, a "Who's watching?" picker when the TV wakes, and a switcher in the quick panel
