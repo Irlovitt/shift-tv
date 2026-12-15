@@ -112,6 +112,11 @@ fun QuickPanel(state: ShiftState) {
                 Button(onClick = { adjustVolume(context, AudioManager.ADJUST_RAISE) }) { Text("+") }
             }
 
+            SectionLabel("Sounds")
+            DialogButton("Navigation sounds: ${if (state.navSounds) "On" else "Off"}") {
+                state.updateNavSounds(!state.navSounds)
+            }
+
             SectionLabel("Home screen")
             DialogButton("Edit Home screen") {
                 state.panelOpen = false

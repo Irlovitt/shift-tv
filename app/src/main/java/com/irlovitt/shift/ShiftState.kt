@@ -18,6 +18,13 @@ class ShiftState(private val store: Store) {
         private set
     var statsOverlay by mutableStateOf(store.statsOverlay())
         private set
+    var navSounds by mutableStateOf(store.navSounds())
+        private set
+
+    fun updateNavSounds(value: Boolean) {
+        navSounds = value
+        store.setNavSounds(value)
+    }
 
     var showPicker by mutableStateOf(false)
     var panelOpen by mutableStateOf(false)

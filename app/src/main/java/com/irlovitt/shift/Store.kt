@@ -112,6 +112,10 @@ class Store(context: Context) {
 
     fun setBlockedApps(packages: Set<String>) = prefs.edit().putStringSet(KEY_BLOCKED, packages).apply()
 
+    fun navSounds(): Boolean = prefs.getBoolean(KEY_NAV_SOUNDS, true)
+
+    fun setNavSounds(value: Boolean) = prefs.edit().putBoolean(KEY_NAV_SOUNDS, value).apply()
+
     fun statsOverlay(): Boolean = prefs.getBoolean(KEY_STATS_OVERLAY, false)
 
     fun setStatsOverlay(value: Boolean) = prefs.edit().putBoolean(KEY_STATS_OVERLAY, value).apply()
@@ -127,6 +131,7 @@ class Store(context: Context) {
         private const val KEY_LAYOUT = "layout_"
         private const val KEY_STATS_OVERLAY = "stats_overlay"
         private const val KEY_BLOCKED = "blocked_apps"
+        private const val KEY_NAV_SOUNDS = "nav_sounds"
         val DEFAULT_PROFILE = Profile(id = "default", name = "Me", color = 0)
 
         fun newId(): String = UUID.randomUUID().toString().take(8)

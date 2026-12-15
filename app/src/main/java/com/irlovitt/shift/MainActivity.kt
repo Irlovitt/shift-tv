@@ -20,6 +20,9 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var state: ShiftState
 
+    /** Navigation clicks; created once, released with the activity. */
+    private var sounds: NavSounds? = null
+
     /** Shows "Who's watching?" when the TV wakes. */
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -30,6 +33,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         state = ShiftState(Store(this))
+        sounds = runCatching { NavSounds(this) }.getOrNull()
         if (savedInstanceState == null) {
             state.maybeShowPicker()
             // Brings the firewall back if Android stopped it; does nothing when no apps are blocked.
@@ -45,6 +49,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(screenOnReceiver)
+        sounds?.release()
+        sounds = null
         super.onDestroy()
     }
 
@@ -61,6 +67,15 @@ class MainActivity : ComponentActivity() {
      * Holding Menu opens the Home screen editor.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (state.navSounds && event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> sounds?.playMove()
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                    if (event.repeatCount == 0) sounds?.playSelect()
+                KeyEvent.KEYCODE_BACK -> if (event.repeatCount == 0) sounds?.playBack()
+            }
+        }
         if (event.action == KeyEvent.ACTION_UP) {
             state.lastKey = "${KeyEvent.keyCodeToString(event.keyCode)} (${event.keyCode})"
         }
