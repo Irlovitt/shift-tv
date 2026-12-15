@@ -60,6 +60,7 @@ fun GamesTab(refreshKey: Int) {
     }
     var recent by remember { mutableStateOf(prefs.getString("recent_games", "").orEmpty().split('\n').filter { it.isNotBlank() }) }
     var message by remember { mutableStateOf<String?>(null) }
+    var emulatorsOpen by remember { mutableStateOf(false) }
 
     fun play(game: Game) {
         when {
@@ -74,6 +75,7 @@ fun GamesTab(refreshKey: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DialogButton("Rescan USB", Modifier.width(180.dp)) { rescan++ }
+            DialogButton("Emulators", Modifier.width(170.dp)) { emulatorsOpen = true }
             if (retroArch != null) DialogButton("Open RetroArch", Modifier.width(200.dp)) { GameLibrary.openRetroArch(context) }
             DialogButton("Cloud and Android games", Modifier.width(280.dp)) { openAppstoreSearch(context, "games") }
         }
@@ -106,6 +108,7 @@ fun GamesTab(refreshKey: Int) {
         }
     }
 
+    if (emulatorsOpen) EmulatorsDialog(retroArch) { emulatorsOpen = false }
     message?.let { text ->
         ShiftDialog(title = "Games", onDismiss = { message = null }) { focus ->
             Text(text, color = Color.White)
@@ -180,6 +183,50 @@ private fun GameTile(game: Game, onClick: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().background(Color(0xCC000000)).padding(6.dp).height(18.dp),
                 )
             }
+        }
+    }
+}
+
+/** Lists downloaded emulators so they can be removed; saves are kept. */
+@Composable
+private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var reload by remember { mutableIntStateOf(0) }
+    val installed = remember(reload) { Cores.installed(context) }
+    var confirm by remember { mutableStateOf<List<Console>?>(null) }
+    ShiftDialog(title = "Emulators", onDismiss = onClose, width = 620.dp) { focus ->
+        Text(
+            if (installed.isEmpty()) "No emulators downloaded yet. Each one downloads itself the first time you play that console."
+            else "Choose one to remove it. Your saves are kept, and it downloads again if you play that console later.",
+            color = QuietText,
+        )
+        installed.forEachIndexed { i, (consoles, bytes) ->
+            DialogButton("${consoles.joinToString(", ") { it.label }}  \u00b7  ${formatBytes(bytes)}", Modifier.focusRequesterIf(focus, i == 0)) {
+                confirm = consoles
+            }
+        }
+        if (retroArch != null) {
+            DialogButton("Uninstall RetroArch", Modifier.focusRequesterIf(focus, installed.isEmpty())) {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:$retroArch"))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+        }
+        DialogButton("Close", Modifier.focusRequesterIf(focus, installed.isEmpty() && retroArch == null)) { onClose() }
+    }
+    confirm?.let { consoles ->
+        val name = consoles.joinToString(", ") { it.label }
+        ShiftDialog(title = "Remove the $name emulator?", onDismiss = { confirm = null }) { focus ->
+            Text("Saves stay. It downloads again the next time you play.", color = QuietText)
+            DialogButton("Remove", Modifier.focusRequesterIf(focus, true)) {
+                Cores.remove(context, consoles.first())
+                confirm = null
+                reload++
+            }
+            DialogButton("Cancel") { confirm = null }
         }
     }
 }

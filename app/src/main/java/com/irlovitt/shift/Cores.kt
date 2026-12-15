@@ -67,6 +67,15 @@ object Cores {
         return dest
     }
 
+    /** Downloaded emulators, with the consoles each one plays and its size in bytes. */
+    fun installed(context: Context): List<Pair<List<Console>, Long>> =
+        Console.entries.filter { builtIn(it) && isInstalled(context, it) }
+            .groupBy { it.core }
+            .map { (_, consoles) -> consoles to file(context, consoles.first()).length() }
+
+    /** Removes an emulator. Saves and saved progress are kept; it downloads again on next play. */
+    fun remove(context: Context, console: Console) = file(context, console).delete()
+
     /** Core settings that suit a TV, taken from Lemuroid's defaults. */
     fun variables(console: Console): Map<String, String> = when (console) {
         Console.N64 -> mapOf("mupen64plus-43screensize" to "320x240", "mupen64plus-FrameDuping" to "True")
