@@ -19,6 +19,7 @@ A lightweight, server-first, ad-free home screen for Fire TV. Shift runs on top 
 - Network page (quick panel → Network): wired or Wi-Fi, IP, router, DNS, private DNS, Wi-Fi signal and band, Ethernet link, a speed test with a streaming verdict, per-app data use (downloaded, uploaded, Wi-Fi vs wired, background share) and a per-app internet blocker. The blocker uses Android's VPN feature locally; nothing leaves the TV. To show the Wi-Fi network's name, grant location once: `adb shell pm grant com.irlovitt.shift android.permission.ACCESS_FINE_LOCATION`
 - Controllers and remotes (quick panel): paired controllers, remotes, keyboards and Bluetooth audio with connection and battery, pair a new controller from inside Shift, forget a device. Android asks once for the Nearby devices permission
 - Add buttons on empty tabs: Shift downloads and installs RetroArch itself from the official libretro build server; Appstore apps open straight to their install page
+- Games tab with a built-in emulator: games from a USB stick (one folder per console: nes, snes, n64, gb, gbc, gba, genesis, sms, gamegear, ps1, arcade) appear by console with box art and play inside Shift. Each console's emulator core downloads itself on first play. Back, a controller's Home button or Select + Start opens the pause menu (save and load progress, restart, quit); in-game saves are kept automatically. The Fire TV remote works as player 1 for simple games. PSP still uses RetroArch for now. USB access, once: `adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow`
 - System viewer in the quick panel: memory, CPU speed per core, chip temperature, network speed, storage and up time, with an optional corner readout
 
 Movies, Shows, Music, Live TV and Games are placeholders.
@@ -49,3 +50,7 @@ Builds are signed with a development key kept in `keystore/` so each build insta
 ## Building locally
 
 Requires JDK 17, the Android SDK and Gradle 8.14: `gradle assembleDebug`.
+
+## License
+
+Shift is free software under the GNU General Public License v3 (see LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) (GPLv3) as its game engine and downloads emulator cores built by the [Lemuroid](https://github.com/Swordfish90/Lemuroid) project; each core keeps its own license.
