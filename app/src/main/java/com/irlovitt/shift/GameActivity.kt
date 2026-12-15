@@ -52,6 +52,7 @@ class GameActivity : ComponentActivity() {
     private lateinit var game: Game
     private var snapshot: ByteArray? = null
     private var pendingAction: String? = null
+    private var padMap: Map<Int, Int> = emptyMap()
     private var selectHeld = false
     private var startHeld = false
 
@@ -188,6 +189,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::game.isInitialized) padMap = ControllerMap.custom(this, game.console)
         val view = retroView ?: return
         val action = pendingAction ?: return
         pendingAction = null
@@ -216,7 +218,8 @@ class GameActivity : ComponentActivity() {
         menu.launch(
             Intent(this, PauseMenuActivity::class.java)
                 .putExtra(PauseMenuActivity.EXTRA_TITLE, GameLibrary.cleanTitle(game.title))
-                .putExtra(PauseMenuActivity.EXTRA_HAS_STATE, stateFile().exists()),
+                .putExtra(PauseMenuActivity.EXTRA_HAS_STATE, stateFile().exists())
+                .putExtra(PauseMenuActivity.EXTRA_CONSOLE, game.console.name),
         )
     }
 
@@ -248,7 +251,8 @@ class GameActivity : ComponentActivity() {
         val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
 
         if (gamepad && code in GAMEPAD_KEYS) {
-            view.sendKeyEvent(action, gamepadToRetro(code), device!!.controllerNumber - 1)
+            val retro = if (code in ControllerMap.physicalButtons) ControllerMap.retroFor(padMap, code) else code
+            view.sendKeyEvent(action, retro, device!!.controllerNumber - 1)
             return true
         }
         // The Fire TV remote plays as player 1: OK = A, Rewind = B, Play/Pause = Start, Menu = Select.
