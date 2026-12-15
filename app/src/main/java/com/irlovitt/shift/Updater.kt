@@ -50,44 +50,8 @@ object Updater {
 
     /** Downloads the APK and starts Android's install prompt. Call off the main thread. */
     fun downloadAndInstall(context: Context, update: UpdateInfo, onProgress: (Int) -> Unit): Boolean = runCatching {
-        val file = File(context.cacheDir, "shift-update.apk")
-        val conn = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Shift-TV-updater")
-        }
-        val total = conn.contentLengthLong
-        conn.inputStream.use { input ->
-            file.outputStream().use { output ->
-                val buffer = ByteArray(64 * 1024)
-                var done = 0L
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    output.write(buffer, 0, n)
-                    done += n
-                    if (total > 0) onProgress((done * 100 / total).toInt())
-                }
-            }
-        }
-        conn.disconnect()
-
-        val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            .apply { setAppPackageName(context.packageName) }
-        val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            file.inputStream().use { input ->
-                session.openWrite("shift.apk", 0, file.length()).use { out ->
-                    input.copyTo(out)
-                    session.fsync(out)
-                }
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            val status = PendingIntent.getBroadcast(context, sessionId, Intent(context, UpdateStatusReceiver::class.java), flags)
-            session.commit(status.intentSender)
-        }
+        val file = AppDownloads.download(context, update.apkUrl, "shift-update.apk", onProgress)
+        AppDownloads.install(context, file, context.packageName)
         true
     }.getOrDefault(false)
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,9 +28,21 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** One choice in an empty section's "+ Add" menu. */
-data class AddOption(val label: String, val detail: String, val action: (Context) -> Unit)
+/**
+ * One choice in an empty section's "+ Add" menu. With [download], Shift downloads and installs
+ * the app itself when it isn't installed yet ([packageName] tells it whether it is).
+ */
+data class AddOption(
+    val label: String,
+    val detail: String,
+    val packageName: String? = null,
+    val download: (() -> String)? = null,
+    val action: (Context) -> Unit,
+)
 
 /** An empty section that says what goes here, how to add it, and offers a "+ Add" button. */
 @Composable
@@ -43,6 +56,30 @@ fun EmptySection(
     val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf<String?>(null) }
+    var installing by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    fun choose(option: AddOption) {
+        val pkg = option.packageName
+        val download = option.download
+        if (download == null || (pkg != null && InstalledApps.launch(context, pkg))) {
+            option.action(context)
+            return
+        }
+        installing = option.label
+        progress = 0
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val apk = AppDownloads.download(context, download(), "download.apk") { p -> scope.launch { progress = p } }
+                    AppDownloads.install(context, apk, pkg)
+                }.isSuccess
+            }
+            installing = null
+            if (!ok) info = "Couldn't download ${option.label}. Check the internet connection and try again."
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -72,12 +109,21 @@ fun EmptySection(
                 Column {
                     DialogButton(option.label, Modifier.focusRequesterIf(first, i == 0)) {
                         menuOpen = false
-                        option.action(context)
+                        choose(option)
                     }
                     Text(option.detail, color = QuietText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp, top = 4.dp))
                 }
             }
             DialogButton("Cancel") { menuOpen = false }
+        }
+    }
+    installing?.let { name ->
+        ShiftDialog(title = "Installing $name", onDismiss = {}) { first ->
+            Text(
+                if (progress < 100) "Downloading\u2026 $progress%" else "Starting the install\u2026 Confirm Install on the next screen.",
+                color = Color.White,
+            )
+            Box(modifier = Modifier.focusRequesterIf(first, false))
         }
     }
     info?.let { message ->
@@ -89,8 +135,9 @@ fun EmptySection(
 }
 
 /** Opens an app if installed, otherwise searches for it in the Amazon Appstore. */
+/** Opens an app if installed, otherwise its Amazon Appstore page (one press on Get). */
 fun openOrFind(context: Context, packageName: String, appstoreQuery: String) {
-    if (!InstalledApps.launch(context, packageName)) openAppstoreSearch(context, appstoreQuery)
+    if (!InstalledApps.launch(context, packageName)) AppDownloads.openAppstorePage(context, packageName, appstoreQuery)
 }
 
 fun openAppstoreSearch(context: Context, query: String) {
@@ -113,9 +160,9 @@ fun MoviesEmpty(kind: String) = EmptySection(
     ),
     addLabel = "Add a server",
     options = listOf(
-        AddOption("Plex", "Opens Plex, or finds it in the Appstore.") { openOrFind(it, "com.plexapp.android", "Plex") },
-        AddOption("Jellyfin", "Opens Jellyfin, or finds it in the Appstore.") { openOrFind(it, "org.jellyfin.androidtv", "Jellyfin") },
-        AddOption("Emby", "Opens Emby, or finds it in the Appstore.") { openOrFind(it, "tv.emby.embyatv", "Emby") },
+        AddOption("Plex", "Opens Plex, or its Appstore page to install.") { openOrFind(it, "com.plexapp.android", "Plex") },
+        AddOption("Jellyfin", "Opens Jellyfin, or its Appstore page to install.") { openOrFind(it, "org.jellyfin.androidtv", "Jellyfin") },
+        AddOption("Emby", "Opens Emby, or its Appstore page to install.") { openOrFind(it, "tv.emby.embyatv", "Emby") },
     ),
 )
 
@@ -129,9 +176,9 @@ fun MusicEmpty() = EmptySection(
     ),
     addLabel = "Add music",
     options = listOf(
-        AddOption("TIDAL", "Opens TIDAL, or finds it in the Appstore.") { openOrFind(it, "com.aspiro.tidal", "TIDAL") },
+        AddOption("TIDAL", "Opens TIDAL, or its Appstore page to install.") { openOrFind(it, "com.aspiro.tidal", "TIDAL") },
         AddOption("Plexamp or Plex", "Your server's music library.") { openOrFind(it, "com.plexapp.android", "Plex") },
-        AddOption("Spotify", "Opens Spotify, or finds it in the Appstore.") { openOrFind(it, "com.spotify.tv.android", "Spotify") },
+        AddOption("Spotify", "Opens Spotify, or its Appstore page to install.") { openOrFind(it, "com.spotify.tv.android", "Spotify") },
     ),
 )
 
@@ -163,14 +210,19 @@ fun GamesEmpty() = EmptySection(
     title = "No games yet",
     body = "Games come from a USB stick (played with RetroArch), Android games you install, and cloud gaming. Shift's game library scanner is coming in a future update.",
     steps = listOf(
-        "Install RetroArch with + Add games.",
+        "Choose + Add games, then RetroArch. Shift downloads and installs it for you.",
         "Put your games on a USB stick in one folder per console, for example /nes, /snes, /ps1.",
         "Pair a Bluetooth controller in Fire TV Settings → Remotes & Bluetooth Devices.",
     ),
     addLabel = "Add games",
     options = listOf(
-        AddOption("RetroArch (emulator)", "Plays games from your USB stick; opens or finds it.") { openOrFind(it, "com.retroarch", "RetroArch") },
-        AddOption("Amazon Luna (cloud)", "Cloud games, some included with Prime.") { openOrFind(it, "com.amazon.spiral", "Luna") },
+        AddOption(
+            "RetroArch (emulator)",
+            "Plays games from your USB stick. Shift downloads the official build and installs it.",
+            packageName = "com.retroarch",
+            download = { AppDownloads.retroArchUrl() },
+        ) { InstalledApps.launch(it, "com.retroarch") },
+        AddOption("Amazon Luna (cloud)", "Cloud games, some included with Prime. Opens it in the Appstore.") { openAppstoreSearch(it, "Amazon Luna") },
         AddOption("Browse Appstore games", "Android games that work with a controller.") { openAppstoreSearch(it, "games") },
     ),
 )
