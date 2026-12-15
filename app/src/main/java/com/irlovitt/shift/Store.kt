@@ -77,6 +77,41 @@ class Store(context: Context) {
 
     fun removeArrangement(profileId: String) = prefs.edit().remove(KEY_ARRANGEMENT + profileId).apply()
 
+    fun loadLayout(profileId: String): HomeLayout {
+        val raw = prefs.getString(KEY_LAYOUT + profileId, null) ?: return HomeLayout()
+        return runCatching {
+            val o = JSONObject(raw)
+            val rowsArr = o.optJSONArray("rows") ?: JSONArray()
+            val rows = List(rowsArr.length()) { i ->
+                val r = rowsArr.getJSONObject(i)
+                RowConfig(
+                    id = r.getString("id"),
+                    visible = r.optBoolean("visible", true),
+                    title = if (r.has("title")) r.getString("title") else null,
+                    maxTiles = r.optInt("maxTiles", 0),
+                )
+            }
+            HomeLayout(rows = rows, pinned = o.optJSONArray("pinned").toStrings(), bannerOn = o.optBoolean("bannerOn", true))
+        }.getOrDefault(HomeLayout()).normalized()
+    }
+
+    fun saveLayout(profileId: String, layout: HomeLayout) {
+        val rows = JSONArray()
+        layout.rows.forEach { r ->
+            val o = JSONObject().put("id", r.id).put("visible", r.visible).put("maxTiles", r.maxTiles)
+            r.title?.let { o.put("title", it) }
+            rows.put(o)
+        }
+        val o = JSONObject().put("rows", rows).put("pinned", JSONArray(layout.pinned)).put("bannerOn", layout.bannerOn)
+        prefs.edit().putString(KEY_LAYOUT + profileId, o.toString()).apply()
+    }
+
+    fun removeLayout(profileId: String) = prefs.edit().remove(KEY_LAYOUT + profileId).apply()
+
+    fun statsOverlay(): Boolean = prefs.getBoolean(KEY_STATS_OVERLAY, false)
+
+    fun setStatsOverlay(value: Boolean) = prefs.edit().putBoolean(KEY_STATS_OVERLAY, value).apply()
+
     private fun JSONArray?.toStrings(): List<String> =
         if (this == null) emptyList() else List(length()) { getString(it) }
 
@@ -85,6 +120,8 @@ class Store(context: Context) {
         private const val KEY_ACTIVE = "active_profile"
         private const val KEY_PICKER = "picker_on_wake"
         private const val KEY_ARRANGEMENT = "arrangement_"
+        private const val KEY_LAYOUT = "layout_"
+        private const val KEY_STATS_OVERLAY = "stats_overlay"
         val DEFAULT_PROFILE = Profile(id = "default", name = "Me", color = 0)
 
         fun newId(): String = UUID.randomUUID().toString().take(8)

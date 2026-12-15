@@ -126,7 +126,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                 )
                 Spacer(Modifier.height(20.dp))
                 when (Section.entries[selected]) {
-                    Section.Home -> HomeSection(state, entries, focused, tileActions)
+                    Section.Home -> HomeSection(state, apps, entries, focused, tileActions)
                     Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
                     Section.Movies -> Placeholder("Movies from your Plex, Jellyfin and Emby servers will appear here.")
                     Section.Shows -> Placeholder("Shows from your Plex, Jellyfin and Emby servers will appear here.")
@@ -142,6 +142,19 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                     onClose = { openFolderId = null },
                 )
             }
+            if (state.statsOverlay) {
+                val snapshot by rememberSystemSnapshot()
+                StatsOverlay(snapshot, Modifier.align(Alignment.BottomEnd).padding(24.dp))
+            }
+            if (state.editorOpen) {
+                HomeEditor(state) { id ->
+                    when {
+                        id.startsWith("app:") -> apps.firstOrNull { "app:" + it.packageName == id }?.label ?: "Uninstalled app"
+                        id.startsWith("folder:") -> arrangement.folders.firstOrNull { "folder:" + it.id == id }?.name ?: "Removed folder"
+                        else -> id
+                    }
+                }
+            }
             if (state.panelOpen) QuickPanel(state)
             if (state.showPicker) ProfilePicker(state)
         }
@@ -151,6 +164,12 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
             when (entry) {
                 is AppEntry -> AppOptionsDialog(
                     app = entry.app,
+                    pinned = state.layout.isPinned(entry.id),
+                    onTogglePin = {
+                        close()
+                        val l = state.layout
+                        state.updateLayout(if (l.isPinned(entry.id)) l.unpin(entry.id) else l.pin(entry.id))
+                    },
                     inFolder = state.arrangement.folders.any { entry.app.packageName in it.packages },
                     canMove = entries.any { it.id == entry.id },
                     onMove = { close(); movingId = entry.id },
@@ -161,6 +180,12 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                 )
                 is FolderEntry -> FolderOptionsDialog(
                     folder = entry.folder,
+                    pinned = state.layout.isPinned(entry.id),
+                    onTogglePin = {
+                        close()
+                        val l = state.layout
+                        state.updateLayout(if (l.isPinned(entry.id)) l.unpin(entry.id) else l.pin(entry.id))
+                    },
                     onOpen = { close(); openFolderId = entry.folder.id },
                     onMove = { close(); movingId = entry.id },
                     onRename = { close(); renaming = entry.folder },
@@ -270,21 +295,43 @@ private fun Clock() {
 private fun now(): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
 
 @Composable
-private fun HomeSection(state: ShiftState, entries: List<HomeEntry>, focused: HomeEntry?, actions: TileActions) {
-    Column {
-        FeaturedBanner(state, focused)
-        Spacer(Modifier.height(20.dp))
-        Text("Your apps", style = MaterialTheme.typography.titleLarge, color = Color.White)
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
-        ) {
-            items(entries, key = { it.id }) { entry ->
-                EntryTile(entry, actions, Modifier.width(200.dp))
-            }
+private fun HomeSection(
+    state: ShiftState,
+    apps: List<TvApp>,
+    entries: List<HomeEntry>,
+    focused: HomeEntry?,
+    actions: TileActions,
+) {
+    val layout = state.layout
+    val arrangement = state.arrangement
+    val pinned = remember(layout, apps, entries, arrangement) { resolvePinned(layout, apps, entries, arrangement) }
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        if (layout.bannerOn) {
+            FeaturedBanner(state, focused)
+            Spacer(Modifier.height(20.dp))
         }
         if (actions.movingId != null) {
             Text("Moving: press left or right, then OK to drop", color = QuietText)
+        }
+        layout.rows.filter { it.visible }.forEach { row ->
+            val rowEntries = when (row.id) {
+                "pinned" -> pinned
+                "apps" -> entries
+                else -> emptyList()
+            }
+            if (rowEntries.isEmpty()) return@forEach
+            val shown = if (row.maxTiles > 0) rowEntries.take(row.maxTiles) else rowEntries
+            val rowActions = if (row.id == "apps") actions else actions.copy(movingId = null)
+            Text(row.displayTitle(), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(vertical = 12.dp),
+            ) {
+                items(shown, key = { it.id }) { entry ->
+                    EntryTile(entry, rowActions, Modifier.width(200.dp))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -295,7 +342,7 @@ private fun FeaturedBanner(state: ShiftState, entry: HomeEntry?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(260.dp)
+            .height(200.dp)
             .background(TileColor, RoundedCornerShape(16.dp)),
     ) {
         val app = (entry as? AppEntry)?.app
@@ -467,6 +514,8 @@ private fun FolderArt(entry: FolderEntry) {
 @Composable
 private fun AppOptionsDialog(
     app: TvApp,
+    pinned: Boolean,
+    onTogglePin: () -> Unit,
     inFolder: Boolean,
     canMove: Boolean,
     onMove: () -> Unit,
@@ -481,6 +530,7 @@ private fun AppOptionsDialog(
             onDismiss()
             InstalledApps.launch(context, app.packageName)
         }
+        DialogButton(if (pinned) "Unpin from Home" else "Pin to Home", onClick = onTogglePin)
         if (canMove) DialogButton("Move", onClick = onMove)
         DialogButton(if (inFolder) "Move to another folder" else "Add to folder", onClick = onAddToFolder)
         if (inFolder) DialogButton("Remove from folder", onClick = onRemoveFromFolder)
@@ -500,6 +550,8 @@ private fun AppOptionsDialog(
 @Composable
 private fun FolderOptionsDialog(
     folder: Folder,
+    pinned: Boolean,
+    onTogglePin: () -> Unit,
     onOpen: () -> Unit,
     onMove: () -> Unit,
     onRename: () -> Unit,
@@ -508,6 +560,7 @@ private fun FolderOptionsDialog(
 ) {
     ShiftDialog(title = folder.name, onDismiss = onDismiss) { first ->
         DialogButton("Open", Modifier.focusRequesterIf(first, true), onClick = onOpen)
+        DialogButton(if (pinned) "Unpin from Home" else "Pin to Home", onClick = onTogglePin)
         DialogButton("Move", onClick = onMove)
         DialogButton("Rename", onClick = onRename)
         DialogButton("Remove folder (apps go back to Home)", onClick = onDelete)

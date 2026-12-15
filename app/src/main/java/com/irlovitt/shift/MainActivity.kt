@@ -49,11 +49,30 @@ class MainActivity : ComponentActivity() {
         resumeCount++
     }
 
-    /** The remote's Settings and Menu buttons open the quick panel, when Fire OS passes them to Shift. */
+    /** Set when Menu was held long enough to open the Home editor, so its release doesn't also open the panel. */
+    private var menuLongPressed = false
+
+    /**
+     * The remote's Settings and Menu buttons open the quick panel, when Fire OS passes them to Shift.
+     * Holding Menu opens the Home screen editor.
+     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_SETTINGS || event.keyCode == KeyEvent.KEYCODE_MENU) {
-            if (event.action == KeyEvent.ACTION_UP) state.panelOpen = !state.panelOpen
-            return true
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_SETTINGS -> {
+                if (event.action == KeyEvent.ACTION_UP) state.panelOpen = !state.panelOpen
+                return true
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && !menuLongPressed) {
+                    menuLongPressed = true
+                    state.panelOpen = false
+                    state.editorOpen = true
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    if (!menuLongPressed) state.panelOpen = !state.panelOpen
+                    menuLongPressed = false
+                }
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }

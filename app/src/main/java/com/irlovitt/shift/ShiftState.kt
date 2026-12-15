@@ -14,9 +14,14 @@ class ShiftState(private val store: Store) {
         private set
     var arrangement by mutableStateOf(store.loadArrangement(activeProfileId))
         private set
+    var layout by mutableStateOf(store.loadLayout(activeProfileId))
+        private set
+    var statsOverlay by mutableStateOf(store.statsOverlay())
+        private set
 
     var showPicker by mutableStateOf(false)
     var panelOpen by mutableStateOf(false)
+    var editorOpen by mutableStateOf(false)
 
     val activeProfile: Profile get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 
@@ -28,6 +33,7 @@ class ShiftState(private val store: Store) {
         activeProfileId = id
         store.setActiveProfileId(id)
         arrangement = store.loadArrangement(id)
+        layout = store.loadLayout(id)
         showPicker = false
     }
 
@@ -44,6 +50,7 @@ class ShiftState(private val store: Store) {
         profiles = profiles.filterNot { it.id == removed }
         store.saveProfiles(profiles)
         store.removeArrangement(removed)
+        store.removeLayout(removed)
         switchProfile(profiles.first().id)
     }
 
@@ -55,5 +62,15 @@ class ShiftState(private val store: Store) {
     fun updateArrangement(a: Arrangement) {
         arrangement = a
         store.saveArrangement(activeProfileId, a)
+    }
+
+    fun updateLayout(l: HomeLayout) {
+        layout = l
+        store.saveLayout(activeProfileId, l)
+    }
+
+    fun updateStatsOverlay(value: Boolean) {
+        statsOverlay = value
+        store.setStatsOverlay(value)
     }
 }
