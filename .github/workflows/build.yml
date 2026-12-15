@@ -38,7 +38,19 @@ jobs:
           name: shift-apk
           path: shift-*.apk
 
-      - name: Attach APK to release
+      # Every build on main replaces shift.apk on the "latest" pre-release, so the TV can
+      # always download https://github.com/Irlovitt/shift-tv/releases/download/latest/shift.apk
+      - name: Publish latest build
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          prerelease: true
+          body: "Newest Shift build from main (run ${{ github.run_number }}). Install shift.apk."
+          files: shift.apk
+
+      - name: Attach APK to versioned release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
