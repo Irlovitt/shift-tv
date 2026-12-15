@@ -67,6 +67,8 @@ fun GamesTab(refreshKey: Int) {
     var emulatorsOpen by remember { mutableStateOf(false) }
     var settingUp by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<Game?>(null) }
+    var tileSize by remember { mutableStateOf(prefs.getString("game_tile_size", "Medium") ?: "Medium") }
+    val tileHeight = when (tileSize) { "Small" -> 130.dp; "Large" -> 240.dp; else -> 180.dp }
     val androidGames by produceState(initialValue = emptyList<TvApp>(), refreshKey) {
         value = withContext(Dispatchers.IO) { runCatching { androidGames(context) }.getOrDefault(emptyList()) }
     }
@@ -98,6 +100,10 @@ fun GamesTab(refreshKey: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DialogButton("Rescan USB", Modifier.width(180.dp)) { rescan++ }
             DialogButton("Emulators", Modifier.width(170.dp)) { emulatorsOpen = true }
+            DialogButton("Tile size: $tileSize", Modifier.width(220.dp)) {
+                tileSize = when (tileSize) { "Small" -> "Medium"; "Medium" -> "Large"; else -> "Small" }
+                prefs.edit().putString("game_tile_size", tileSize).apply()
+            }
             if (access) DialogButton("Add a drive", Modifier.width(180.dp)) { pickDrive() }
             if (retroArch != null) DialogButton("Open RetroArch", Modifier.width(200.dp)) { GameLibrary.openRetroArch(context) }
         }
@@ -122,9 +128,9 @@ fun GamesTab(refreshKey: Int) {
                 val byPath = list.associateBy { it.path }
                 val recentGames = recent.mapNotNull { byPath[it] }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                    if (recentGames.isNotEmpty()) item { GameRow("Recently played", recentGames) { details = it } }
+                    if (recentGames.isNotEmpty()) item { GameRow("Recently played", recentGames, tileHeight, first = true) { details = it } }
                     list.groupBy { it.console }.toSortedMap(compareBy { it.ordinal }).forEach { (console, consoleGames) ->
-                        item(key = console.name) { GameRow("${console.label} (${consoleGames.size})", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }) { details = it } }
+                        item(key = console.name) { GameRow("${console.label} (${consoleGames.size})", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }, tileHeight, first = recentGames.isEmpty() && console == list.minOf { it.console }) { details = it } }
                     }
                     item(key = "android") { AndroidGamesRow(androidGames) }
                 }
@@ -170,17 +176,18 @@ private fun SetupCard(
 }
 
 @Composable
-private fun GameRow(title: String, games: List<Game>, onPlay: (Game) -> Unit) {
+private fun GameRow(title: String, games: List<Game>, tileHeight: androidx.compose.ui.unit.Dp, first: Boolean = false, onPlay: (Game) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!first) RowDivider()
         Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
-            items(games, key = { it.path }) { game -> GameTile(game) { onPlay(game) } }
+            items(games, key = { it.path }) { game -> GameTile(game, tileHeight) { onPlay(game) } }
         }
     }
 }
 
 @Composable
-private fun GameTile(game: Game, onClick: () -> Unit) {
+private fun GameTile(game: Game, artHeight: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val context = LocalContext.current
     val art by produceState<ImageBitmap?>(initialValue = null, game.path) {
         value = withContext(Dispatchers.IO) { GameMeta.boxArt(context, game, maxPx = 360) }
@@ -189,7 +196,6 @@ private fun GameTile(game: Game, onClick: () -> Unit) {
     // size the tile to it, or to the art itself, and never crop.
     val image = art
     val aspect = image?.let { (it.width.toFloat() / it.height).coerceIn(0.55f, 1.6f) } ?: boxAspect(game.console)
-    val artHeight = 180.dp
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(artHeight * aspect)) {
         Surface(
             onClick = onClick,
@@ -352,6 +358,7 @@ private fun openAppstore(context: Context) {
 private fun AndroidGamesRow(games: List<TvApp>) {
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowDivider()
         Text("Android and cloud games", style = MaterialTheme.typography.titleMedium, color = Color.White)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
             items(games, key = { it.packageName }) { app ->
@@ -380,4 +387,10 @@ private fun AppGameTile(label: String, art: ImageBitmap?, onClick: () -> Unit) {
         }
         if (art != null) Text(label, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
     }
+}
+
+/** A thin line between rows. */
+@Composable
+private fun RowDivider() {
+    Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp).height(1.dp).background(Color(0x33FFFFFF)))
 }
