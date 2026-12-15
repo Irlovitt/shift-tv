@@ -30,6 +30,7 @@ class ShiftState(private val store: Store) {
     var panelOpen by mutableStateOf(false)
     var editorOpen by mutableStateOf(false)
     var networkOpen by mutableStateOf(false)
+    var controllersOpen by mutableStateOf(false)
 
     /** A newer Shift build found on GitHub, or null when up to date. */
     var update by mutableStateOf<UpdateInfo?>(null)

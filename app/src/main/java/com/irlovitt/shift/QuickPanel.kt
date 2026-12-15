@@ -123,6 +123,12 @@ fun QuickPanel(state: ShiftState) {
                 state.editorOpen = true
             }
 
+            SectionLabel("Controllers and remotes")
+            DialogButton("Pair, check battery or forget devices") {
+                state.panelOpen = false
+                state.controllersOpen = true
+            }
+
             SectionLabel("Network")
             DialogButton("Network and app data use") {
                 state.panelOpen = false
