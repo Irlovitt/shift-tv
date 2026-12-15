@@ -45,6 +45,21 @@ object InstalledApps {
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 
+    /** Opens Fire OS's own home screen (or any other installed home app). */
+    fun openOtherHome(context: Context): Boolean {
+        val pm = context.packageManager
+        val home = query(pm, Intent.CATEGORY_HOME)
+            .map { it.activityInfo }
+            .filter { it.packageName != context.packageName }
+            .sortedByDescending { it.packageName.startsWith("com.amazon") }
+            .firstOrNull() ?: return false
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .setClassName(home.packageName, home.name)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
     private fun query(pm: PackageManager, category: String): List<ResolveInfo> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(category)
         return runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())

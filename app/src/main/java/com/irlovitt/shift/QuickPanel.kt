@@ -5,6 +5,7 @@ package com.irlovitt.shift
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ fun QuickPanel(state: ShiftState) {
     val first = remember { FocusRequester() }
     var adding by remember { mutableStateOf(false) }
     var closingApps by remember { mutableStateOf(false) }
+    var confirmUninstall by remember { mutableStateOf(false) }
     BackHandler { state.panelOpen = false }
 
     Box(
@@ -126,6 +128,11 @@ fun QuickPanel(state: ShiftState) {
                 }
                 state.panelOpen = false
             }
+            DialogButton("Open Fire TV home") {
+                state.panelOpen = false
+                InstalledApps.openOtherHome(context)
+            }
+            DialogButton("Uninstall Shift") { confirmUninstall = true }
             DialogButton("Close") { state.panelOpen = false }
             Spacer(Modifier.height(8.dp))
         }
@@ -134,6 +141,27 @@ fun QuickPanel(state: ShiftState) {
 
     if (closingApps) {
         CloseAppsDialog(onDismiss = { closingApps = false })
+    }
+
+    if (confirmUninstall) {
+        ShiftDialog(title = "Uninstall Shift?", onDismiss = { confirmUninstall = false }) { focus ->
+            Text(
+                "Fire TV's own home screen comes back. Shift's profiles, layouts and settings are deleted. " +
+                    "Apps you installed stay. Alexa and anything turned off during the privacy cleanup stay off until you run the restore script.",
+                color = QuietText,
+            )
+            DialogButton("Cancel", Modifier.focusRequesterIf(focus, true)) { confirmUninstall = false }
+            DialogButton("Uninstall") {
+                confirmUninstall = false
+                state.panelOpen = false
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_DELETE, Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+        }
     }
 
     if (adding) {
