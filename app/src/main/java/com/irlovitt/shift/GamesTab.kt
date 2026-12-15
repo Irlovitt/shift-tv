@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,7 @@ fun GamesTab(refreshKey: Int) {
     var message by remember { mutableStateOf<String?>(null) }
     var emulatorsOpen by remember { mutableStateOf(false) }
     var settingUp by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf<Game?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (uri != null) {
@@ -118,15 +120,16 @@ fun GamesTab(refreshKey: Int) {
                 val byPath = list.associateBy { it.path }
                 val recentGames = recent.mapNotNull { byPath[it] }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                    if (recentGames.isNotEmpty()) item { GameRow("Recently played", recentGames, ::play) }
+                    if (recentGames.isNotEmpty()) item { GameRow("Recently played", recentGames) { details = it } }
                     list.groupBy { it.console }.toSortedMap(compareBy { it.ordinal }).forEach { (console, consoleGames) ->
-                        item(key = console.name) { GameRow("${console.label} (${consoleGames.size})", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }, ::play) }
+                        item(key = console.name) { GameRow("${console.label} (${consoleGames.size})", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }) { details = it } }
                     }
                 }
             }
         }
     }
 
+    details?.let { game -> GameDetails(game, onPlay = { details = null; play(game) }, onClose = { details = null }) }
     if (settingUp) OnePressSetupDialog { ok ->
         settingUp = false
         access = GameLibrary.hasAnyAccess(context)
@@ -177,7 +180,7 @@ private fun GameRow(title: String, games: List<Game>, onPlay: (Game) -> Unit) {
 private fun GameTile(game: Game, onClick: () -> Unit) {
     val context = LocalContext.current
     val art by produceState<ImageBitmap?>(initialValue = null, game.path) {
-        value = withContext(Dispatchers.IO) { GameLibrary.boxArt(context, game) }
+        value = withContext(Dispatchers.IO) { GameMeta.boxArt(context, game, maxPx = 300) }
     }
     Surface(
         onClick = onClick,
@@ -262,5 +265,57 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
             }
             DialogButton("Cancel") { confirm = null }
         }
+    }
+}
+
+/** A game's page: box art, name, console and year, description, and Play. */
+@Composable
+private fun GameDetails(game: Game, onPlay: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val info by produceState<GameInfo?>(initialValue = null, game.path) {
+        value = withContext(Dispatchers.IO) { runCatching { GameMeta.info(context, game) }.getOrNull() }
+    }
+    val art by produceState<ImageBitmap?>(initialValue = null, game.path) {
+        value = withContext(Dispatchers.IO) { GameMeta.boxArt(context, game, maxPx = 700) }
+    }
+    val play = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(36.dp),
+            modifier = Modifier.fillMaxSize().background(Color(0xF7101418)).padding(horizontal = 64.dp, vertical = 48.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(width = 300.dp, height = 400.dp).background(PanelColor, RoundedCornerShape(14.dp)),
+            ) {
+                val image = art
+                if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
+                else Text(game.console.label, color = Accent)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(info?.name ?: GameLibrary.cleanTitle(game.title), style = MaterialTheme.typography.displaySmall, color = Color.White)
+                Text(listOfNotNull(game.console.label, info?.year).joinToString("  \u00b7  "), color = Accent, style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DialogButton("Play", Modifier.width(200.dp).focusRequesterIf(play, true), onPlay)
+                    DialogButton("Back", Modifier.width(160.dp), onClose)
+                }
+                Text(
+                    when {
+                        info == null -> "Looking up this game\u2026"
+                        info?.description != null -> info!!.description!!
+                        else -> "No description found for this game."
+                    },
+                    color = Color.White,
+                    maxLines = 12,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (info?.description != null) Text("Description from Wikipedia (CC BY-SA 4.0)", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                Text(GameLibrary.cleanTitle(game.title).let { if (it != game.title) game.title else it }, color = QuietText, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        LaunchedEffect(Unit) { runCatching { play.requestFocus() } }
     }
 }
