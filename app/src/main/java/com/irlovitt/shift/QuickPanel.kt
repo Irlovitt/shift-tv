@@ -153,6 +153,8 @@ fun QuickPanel(state: ShiftState) {
             val progress = state.updateProgress
             Text(
                 when {
+                    progress != null && progress >= 100 && SelfSetup.isSetUp(context) -> "Installing… Shift will close and reopen by itself in a few seconds."
+                    progress != null && progress >= 100 -> "Installing… On the next screen, press Right to reach Update (it can be hard to see), then OK."
                     progress != null -> "Downloading update… $progress%"
                     update != null -> "Build ${update.versionCode} is available (you have ${Updater.installedVersionCode(context)})."
                     else -> "Up to date (build ${Updater.installedVersionCode(context)})."
@@ -169,7 +171,7 @@ fun QuickPanel(state: ShiftState) {
                         withContext(Dispatchers.IO) {
                             Updater.downloadAndInstall(context, target) { p -> scope.launch { state.updateProgress = p } }
                         }
-                        state.updateProgress = null
+                        if (!SelfSetup.isSetUp(context)) state.updateProgress = null
                     }
                 }
             }

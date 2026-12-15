@@ -57,8 +57,10 @@ object AppDownloads {
         return file
     }
 
-    /** Hands an APK to Android's installer, which asks the viewer to confirm. */
+    /** Installs an APK: silently through ADB when set up, otherwise through Android's installer, which asks to confirm. Call off the main thread. */
     fun install(context: Context, apk: File, packageName: String? = null) {
+        // With one-press setup done, install directly with no confirmation screen.
+        if (SelfSetup.silentInstall(context, apk, packageName)) return
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         packageName?.let { params.setAppPackageName(it) }

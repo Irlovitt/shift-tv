@@ -37,6 +37,35 @@ object SelfSetup {
         return AdbKeyPair.read(priv, pub)
     }
 
+    /** True once the viewer has allowed Shift's ADB connection (one-press setup done). */
+    fun isSetUp(context: Context) = File(context.filesDir, "adb/adbkey").exists()
+
+    /**
+     * Installs an APK through ADB with no confirmation screen. For Shift itself, the install runs
+     * in the background on the TV and reopens Shift afterwards. Returns false if ADB isn't usable.
+     * Call off the main thread.
+     */
+    fun silentInstall(context: Context, apk: File, packageName: String?): Boolean {
+        if (!isSetUp(context)) return false
+        val keys = runCatching { keyPair(context) }.getOrNull() ?: return false
+        return runCatching {
+            Dadb.create("127.0.0.1", 5555, keys, connectTimeout = 3_000, socketTimeout = 60_000).use { adb ->
+                if (packageName == context.packageName) {
+                    val remote = "/data/local/tmp/shift-update.apk"
+                    if (adb.push(apk, remote) !is dadb.SyncResult.Success) return@use false
+                    // Shift is replaced (and closed) mid-install, so the TV finishes it on its own.
+                    adb.shell(
+                        "nohup sh -c 'sleep 1; pm install -r \"$remote\" && rm \"$remote\"; " +
+                            "am start -n ${context.packageName}/.MainActivity' >/dev/null 2>&1 &",
+                    )
+                    true
+                } else {
+                    adb.install(apk, "-r") is dadb.InstallResult.Success
+                }
+            }
+        }.getOrDefault(false)
+    }
+
     /** Runs the grants. Blocks until the viewer answers the TV's "Allow debugging?" prompt. Call off the main thread. */
     fun run(context: Context): Result {
         val keys = runCatching { keyPair(context) }.getOrElse { return Result.Failed("Couldn't create a key: ${it.message}") }

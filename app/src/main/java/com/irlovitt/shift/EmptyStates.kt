@@ -120,7 +120,7 @@ fun EmptySection(
     installing?.let { name ->
         ShiftDialog(title = "Installing $name", onDismiss = {}) { first ->
             Text(
-                if (progress < 100) "Downloading\u2026 $progress%" else "Starting the install\u2026 Confirm Install on the next screen.",
+                if (progress < 100) "Downloading\u2026 $progress%" else if (SelfSetup.isSetUp(LocalContext.current)) "Installing\u2026" else "Starting the install\u2026 Confirm Install on the next screen.",
                 color = Color.White,
             )
             Box(modifier = Modifier.focusRequesterIf(first, false))
