@@ -48,6 +48,7 @@ fun QuickPanel(state: ShiftState) {
     val context = LocalContext.current
     val first = remember { FocusRequester() }
     var adding by remember { mutableStateOf(false) }
+    var closingApps by remember { mutableStateOf(false) }
     BackHandler { state.panelOpen = false }
 
     Box(
@@ -113,6 +114,7 @@ fun QuickPanel(state: ShiftState) {
             SectionLabel("System")
             val snapshot by rememberSystemSnapshot()
             SystemStatsSection(snapshot)
+            DialogButton("Close apps") { closingApps = true }
             DialogButton("Stats on screen: ${if (state.statsOverlay) "On" else "Off"}") {
                 state.updateStatsOverlay(!state.statsOverlay)
             }
@@ -129,6 +131,10 @@ fun QuickPanel(state: ShiftState) {
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+
+    if (closingApps) {
+        CloseAppsDialog(onDismiss = { closingApps = false })
+    }
 
     if (adding) {
         NameDialog(

@@ -25,9 +25,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Button
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -38,13 +40,18 @@ val QuietText = Color(0xFFB8C2CC)
 
 /** A centered TV dialog whose first button takes focus. */
 @Composable
-fun ShiftDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.(FocusRequester) -> Unit) {
+fun ShiftDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    width: Dp = 420.dp,
+    content: @Composable ColumnScope.(FocusRequester) -> Unit,
+) {
     val first = remember { FocusRequester() }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
-                .width(420.dp)
+                .width(width)
                 .background(PanelColor, RoundedCornerShape(16.dp))
                 .padding(24.dp),
         ) {

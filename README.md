@@ -11,6 +11,7 @@ A lightweight, server-first, ad-free home screen for Fire TV. Shift runs on top 
 - A large banner at the top of Home for the focused tile, ready for server and USB content
 - Home screen editor (quick panel, or hold Menu): reorder, hide, rename and resize rows, turn the banner off, arrange and unpin pinned items, undo, reset
 - Pin to Home: hold OK on an app or folder and choose Pin to Home to add it to the Pinned row
+- Close apps in the quick panel: tick one or more apps and close them to free memory. To list only recently used apps, grant usage access once: `adb shell appops set com.irlovitt.shift GET_USAGE_STATS allow`
 - System viewer in the quick panel: memory, CPU speed per core, chip temperature, network speed, storage and up time, with an optional corner readout
 
 Movies, Shows, Live TV and Games are placeholders.
