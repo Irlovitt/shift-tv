@@ -2,6 +2,7 @@ package com.irlovitt.shift
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
@@ -10,12 +11,19 @@ import android.widget.Toast
 
 /** The TV's built-in antenna tuner, reached through Android's TV input framework. */
 object Antenna {
+    /**
+     * Only the TV's own tuner: a tuner-type input, or a non-HDMI input that ships with the TV.
+     * Streaming apps (Tubi, Pluto) also register inputs; those are skipped.
+     */
     private fun tuners(context: Context): List<TvInputInfo> {
         val tim = context.getSystemService(TvInputManager::class.java) ?: return emptyList()
         val inputs = runCatching { tim.tvInputList }.getOrDefault(emptyList())
-        // Tuners first, then any other non-HDMI input that can set itself up (scan for channels).
-        return inputs.filter { it.type == TvInputInfo.TYPE_TUNER } +
-            inputs.filter { it.type != TvInputInfo.TYPE_TUNER && !it.isPassthroughInput }
+        fun isSystem(input: TvInputInfo) = runCatching {
+            val flags = context.packageManager.getApplicationInfo(input.serviceInfo.packageName, 0).flags
+            flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        }.getOrDefault(false)
+        val system = inputs.filter { !it.isPassthroughInput && isSystem(it) }
+        return system.filter { it.type == TvInputInfo.TYPE_TUNER } + system.filter { it.type != TvInputInfo.TYPE_TUNER }
     }
 
     /** Opens the tuner's own channel scan. Says what to do if Fire OS doesn't expose it. */
