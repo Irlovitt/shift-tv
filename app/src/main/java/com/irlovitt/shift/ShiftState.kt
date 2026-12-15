@@ -24,6 +24,9 @@ class ShiftState(private val store: Store) {
     var editorOpen by mutableStateOf(false)
     var networkOpen by mutableStateOf(false)
 
+    /** The last remote button Shift received, shown in the quick panel's button test. */
+    var lastKey by mutableStateOf<String?>(null)
+
     var blockedApps by mutableStateOf(store.blockedApps())
         private set
 

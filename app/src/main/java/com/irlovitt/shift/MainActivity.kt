@@ -61,7 +61,15 @@ class MainActivity : ComponentActivity() {
      * Holding Menu opens the Home screen editor.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP) {
+            state.lastKey = "${KeyEvent.keyCodeToString(event.keyCode)} (${event.keyCode})"
+        }
         when (event.keyCode) {
+            // The mic button sends SEARCH once Alexa is off; for now it opens the quick panel.
+            KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_VOICE_ASSIST, KeyEvent.KEYCODE_ASSIST -> {
+                if (event.action == KeyEvent.ACTION_UP) state.panelOpen = !state.panelOpen
+                return true
+            }
             KeyEvent.KEYCODE_SETTINGS -> {
                 if (event.action == KeyEvent.ACTION_UP) state.panelOpen = !state.panelOpen
                 return true

@@ -127,6 +127,13 @@ fun QuickPanel(state: ShiftState) {
                 state.updateStatsOverlay(!state.statsOverlay)
             }
 
+            SectionLabel("Remote button test")
+            Text(
+                state.lastKey?.let { "Last button Shift received: $it" } ?: "Press any remote button; it appears here if it reaches Shift.",
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
             SectionLabel("More")
             DialogButton("Fire TV settings") {
                 runCatching {
