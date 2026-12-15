@@ -285,7 +285,7 @@ private fun TopBar(state: ShiftState, selected: Int, onSelect: (Int) -> Unit) {
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(TileColor, CircleShape)) {
-                Text("⚙", color = Color.White, fontSize = 20.sp)
+                GearIcon()
             }
         }
         state.update?.let {
