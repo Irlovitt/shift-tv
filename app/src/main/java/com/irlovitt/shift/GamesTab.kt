@@ -55,7 +55,7 @@ fun GamesTab(refreshKey: Int) {
     val retroArch = remember(refreshKey) { GameLibrary.retroArch(context) }
     if (retroArch == null) { GamesEmpty(); return }
 
-    val access = remember(refreshKey) { GameLibrary.hasStorageAccess(context) }
+    var access by remember(refreshKey) { mutableStateOf(GameLibrary.hasStorageAccess(context)) }
     var rescan by remember { mutableIntStateOf(0) }
     val games by produceState<List<Game>?>(initialValue = null, access, rescan, refreshKey) {
         value = if (access) withContext(Dispatchers.IO) { runCatching { GameLibrary.scan(context) }.getOrDefault(emptyList()) } else emptyList()
@@ -83,9 +83,12 @@ fun GamesTab(refreshKey: Int) {
         when {
             !access -> SetupCard(
                 "Let Shift read your USB stick",
-                "Shift needs All files access to find games on USB. Choose Allow, then switch Shift on. If the button does nothing, run this once from your Mac:\nadb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow",
-                "Allow",
-            ) { if (!GameLibrary.requestStorageAccess(context)) message = "Fire TV hid that page. Run the adb command shown here, then come back." }
+                "Fire TV's own switch for this is broken (choosing All Files just bounces back), so grant it once from your computer:\n" +
+                    "adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow\n" +
+                    "adb shell appops set com.retroarch MANAGE_EXTERNAL_STORAGE allow\n" +
+                    "Then choose Check again.",
+                "Check again",
+            ) { access = GameLibrary.hasStorageAccess(context); if (!access) message = "Not allowed yet. Run the commands shown, then choose Check again." }
             list == null -> Text("Looking for games…", color = QuietText)
             list.isEmpty() -> SetupCard(
                 "No games found",
