@@ -113,6 +113,12 @@ fun QuickPanel(state: ShiftState) {
                 state.editorOpen = true
             }
 
+            SectionLabel("Network")
+            DialogButton("Network and app data use") {
+                state.panelOpen = false
+                state.networkOpen = true
+            }
+
             SectionLabel("System")
             val snapshot by rememberSystemSnapshot()
             SystemStatsSection(snapshot)

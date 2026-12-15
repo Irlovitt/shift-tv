@@ -22,6 +22,16 @@ class ShiftState(private val store: Store) {
     var showPicker by mutableStateOf(false)
     var panelOpen by mutableStateOf(false)
     var editorOpen by mutableStateOf(false)
+    var networkOpen by mutableStateOf(false)
+
+    var blockedApps by mutableStateOf(store.blockedApps())
+        private set
+
+    /** Saves the blocked list; the caller then applies it with FirewallVpnService.apply. */
+    fun setBlocked(packageName: String, blocked: Boolean) {
+        blockedApps = if (blocked) blockedApps + packageName else blockedApps - packageName
+        store.setBlockedApps(blockedApps)
+    }
 
     val activeProfile: Profile get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
 

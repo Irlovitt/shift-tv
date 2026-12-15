@@ -30,7 +30,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         state = ShiftState(Store(this))
-        if (savedInstanceState == null) state.maybeShowPicker()
+        if (savedInstanceState == null) {
+            state.maybeShowPicker()
+            // Brings the firewall back if Android stopped it; does nothing when no apps are blocked.
+            if (state.blockedApps.isNotEmpty()) FirewallVpnService.apply(this)
+        }
         ContextCompat.registerReceiver(
             this, screenOnReceiver, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED
         )

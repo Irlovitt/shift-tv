@@ -108,6 +108,10 @@ class Store(context: Context) {
 
     fun removeLayout(profileId: String) = prefs.edit().remove(KEY_LAYOUT + profileId).apply()
 
+    fun blockedApps(): Set<String> = prefs.getStringSet(KEY_BLOCKED, emptySet())?.toSet() ?: emptySet()
+
+    fun setBlockedApps(packages: Set<String>) = prefs.edit().putStringSet(KEY_BLOCKED, packages).apply()
+
     fun statsOverlay(): Boolean = prefs.getBoolean(KEY_STATS_OVERLAY, false)
 
     fun setStatsOverlay(value: Boolean) = prefs.edit().putBoolean(KEY_STATS_OVERLAY, value).apply()
@@ -122,6 +126,7 @@ class Store(context: Context) {
         private const val KEY_ARRANGEMENT = "arrangement_"
         private const val KEY_LAYOUT = "layout_"
         private const val KEY_STATS_OVERLAY = "stats_overlay"
+        private const val KEY_BLOCKED = "blocked_apps"
         val DEFAULT_PROFILE = Profile(id = "default", name = "Me", color = 0)
 
         fun newId(): String = UUID.randomUUID().toString().take(8)

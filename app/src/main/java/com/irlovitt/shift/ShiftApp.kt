@@ -156,6 +156,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                     }
                 }
             }
+            if (state.networkOpen) NetworkScreen(state)
             if (state.panelOpen) QuickPanel(state)
             if (state.showPicker) ProfilePicker(state)
         }
