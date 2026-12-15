@@ -1,26 +1,60 @@
 package com.irlovitt.shift
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
 
     /** Bumped on every resume so the app list refreshes after installs and uninstalls. */
     private var resumeCount by mutableIntStateOf(0)
 
+    private lateinit var state: ShiftState
+
+    /** Shows "Who's watching?" when the TV wakes. */
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) state.maybeShowPicker()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        state = ShiftState(Store(this))
+        if (savedInstanceState == null) state.maybeShowPicker()
+        ContextCompat.registerReceiver(
+            this, screenOnReceiver, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         setContent {
-            ShiftApp(refreshKey = resumeCount)
+            ShiftApp(state = state, refreshKey = resumeCount)
         }
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(screenOnReceiver)
+        super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
         resumeCount++
+    }
+
+    /** The remote's Settings and Menu buttons open the quick panel, when Fire OS passes them to Shift. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_SETTINGS || event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (event.action == KeyEvent.ACTION_UP) state.panelOpen = !state.panelOpen
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }

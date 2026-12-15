@@ -2,7 +2,15 @@
 
 A lightweight, server-first, ad-free home screen for Fire TV. Shift runs on top of Fire OS and replaces Amazon's home screen with a Google TV-style layout fed by your own Plex, Jellyfin and Emby servers, plus Live TV, games and easy sideloading.
 
-**Status:** early skeleton. Today Shift shows its tabs and a working Apps tab that lists and opens your installed apps. Everything else is placeholder.
+**Status:** early. Working today:
+
+- Tabs, clock, and an Apps tab and Home row that list and open your installed apps
+- Arranging apps: hold OK on a tile to move it, put it in a folder, hide it, see app info or uninstall
+- Profiles with their own app layouts, a "Who's watching?" picker when the TV wakes, and a switcher in the quick panel
+- Quick panel (gear icon, or the remote's Settings or Menu button where Fire OS passes it on): profiles, volume, Fire TV settings
+- A large banner at the top of Home for the focused tile, ready for server and USB content
+
+Movies, Shows, Live TV and Games are placeholders.
 
 ## Planned
 

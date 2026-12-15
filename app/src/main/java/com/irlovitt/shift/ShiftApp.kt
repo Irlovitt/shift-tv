@@ -2,9 +2,14 @@
 
 package com.irlovitt.shift
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,31 +17,43 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
@@ -53,56 +70,189 @@ import java.util.Date
 
 private val Accent = Color(0xFF4F8CFF)
 private val Background = Color(0xFF101418)
+private val TileColor = Color(0xFF1E252D)
 
 private enum class Section(val title: String) {
     Home("Home"), Movies("Movies"), Shows("Shows"), LiveTv("Live TV"), Games("Games"), Apps("Apps")
 }
 
 @Composable
-fun ShiftApp(refreshKey: Int) {
+fun ShiftApp(state: ShiftState, refreshKey: Int) {
     val context = LocalContext.current
     val apps by produceState(initialValue = emptyList<TvApp>(), refreshKey) {
         value = withContext(Dispatchers.IO) { InstalledApps.load(context) }
     }
+    val arrangement = state.arrangement
+    val entries = remember(apps, arrangement) { arrange(apps, arrangement) }
+    val hiddenApps = remember(apps, arrangement) { apps.filter { it.packageName in arrangement.hidden } }
+
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    var focused by remember { mutableStateOf<HomeEntry?>(null) }
+    var movingId by remember { mutableStateOf<String?>(null) }
+    var optionsFor by remember { mutableStateOf<HomeEntry?>(null) }
+    var folderPickFor by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<Folder?>(null) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
+    var showHidden by remember { mutableStateOf(false) }
+
+    val openFolder = entries.filterIsInstance<FolderEntry>().firstOrNull { it.folder.id == openFolderId }
 
     // As the home screen, Back never leaves Shift: it returns to the Home tab instead.
     BackHandler(enabled = true) { selected = Section.Home.ordinal }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Background)
-                .padding(horizontal = 48.dp, vertical = 24.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                TabRow(selectedTabIndex = selected, modifier = Modifier.weight(1f)) {
-                    Section.entries.forEachIndexed { index, section ->
-                        Tab(
-                            selected = index == selected,
-                            onFocus = { selected = index },
-                        ) {
-                            Text(
-                                text = section.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-                Clock()
+    val tileActions = TileActions(
+        onClick = { entry ->
+            when (entry) {
+                is AppEntry -> InstalledApps.launch(context, entry.app.packageName)
+                is FolderEntry -> openFolderId = entry.folder.id
             }
-            Spacer(Modifier.height(24.dp))
-            when (Section.entries[selected]) {
-                Section.Home -> HomeSection(apps)
-                Section.Apps -> AppGrid(apps)
-                Section.Movies -> Placeholder("Movies from your Plex, Jellyfin and Emby servers will appear here.")
-                Section.Shows -> Placeholder("Shows from your Plex, Jellyfin and Emby servers will appear here.")
-                Section.LiveTv -> Placeholder("The Live TV guide will appear here.")
-                Section.Games -> Placeholder("Your game library will appear here.")
+        },
+        onLongClick = { entry -> optionsFor = entry },
+        onFocused = { entry -> focused = entry },
+        movingId = movingId,
+        onMove = { delta ->
+            movingId?.let { id -> state.updateArrangement(state.arrangement.moved(entries, id, delta)) }
+        },
+        onMoveDone = { movingId = null },
+    )
+
+    MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
+        Box(modifier = Modifier.fillMaxSize().background(Background)) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
+                TopBar(
+                    state = state,
+                    selected = selected,
+                    onSelect = { selected = it },
+                )
+                Spacer(Modifier.height(20.dp))
+                when (Section.entries[selected]) {
+                    Section.Home -> HomeSection(state, entries, focused, tileActions)
+                    Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
+                    Section.Movies -> Placeholder("Movies from your Plex, Jellyfin and Emby servers will appear here.")
+                    Section.Shows -> Placeholder("Shows from your Plex, Jellyfin and Emby servers will appear here.")
+                    Section.LiveTv -> Placeholder("The Live TV guide will appear here.")
+                    Section.Games -> Placeholder("Your game library will appear here.")
+                }
+            }
+
+            if (openFolder != null) {
+                FolderView(
+                    entry = openFolder,
+                    actions = tileActions.copy(movingId = null),
+                    onClose = { openFolderId = null },
+                )
+            }
+            if (state.panelOpen) QuickPanel(state)
+            if (state.showPicker) ProfilePicker(state)
+        }
+
+        optionsFor?.let { entry ->
+            val close = { optionsFor = null }
+            when (entry) {
+                is AppEntry -> AppOptionsDialog(
+                    app = entry.app,
+                    inFolder = state.arrangement.folders.any { entry.app.packageName in it.packages },
+                    canMove = entries.any { it.id == entry.id },
+                    onMove = { close(); movingId = entry.id },
+                    onAddToFolder = { close(); folderPickFor = entry.app.packageName },
+                    onRemoveFromFolder = { close(); state.updateArrangement(state.arrangement.removeFromFolder(entry.app.packageName)) },
+                    onHide = { close(); state.updateArrangement(state.arrangement.hide(entry.app.packageName)) },
+                    onDismiss = close,
+                )
+                is FolderEntry -> FolderOptionsDialog(
+                    folder = entry.folder,
+                    onOpen = { close(); openFolderId = entry.folder.id },
+                    onMove = { close(); movingId = entry.id },
+                    onRename = { close(); renaming = entry.folder },
+                    onDelete = { close(); openFolderId = null; state.updateArrangement(state.arrangement.deleteFolder(entry.folder.id)) },
+                    onDismiss = close,
+                )
             }
         }
+        folderPickFor?.let { pkg ->
+            ShiftDialog(title = "Add to folder", onDismiss = { folderPickFor = null }) { first ->
+                DialogButton("New folder", Modifier.focusRequesterIf(first, true)) {
+                    folderPickFor = null
+                    state.updateArrangement(state.arrangement.addToFolder(entries, pkg, null))
+                }
+                state.arrangement.folders.forEach { folder ->
+                    DialogButton(folder.name) {
+                        folderPickFor = null
+                        state.updateArrangement(state.arrangement.addToFolder(entries, pkg, folder.id))
+                    }
+                }
+                DialogButton("Cancel") { folderPickFor = null }
+            }
+        }
+        renaming?.let { folder ->
+            NameDialog(
+                title = "Rename folder",
+                initial = folder.name,
+                onDone = { name -> renaming = null; state.updateArrangement(state.arrangement.renameFolder(folder.id, name)) },
+                onDismiss = { renaming = null },
+            )
+        }
+        if (showHidden) {
+            ShiftDialog(title = "Hidden apps", onDismiss = { showHidden = false }) { first ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.height(360.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    hiddenApps.forEachIndexed { index, app ->
+                        DialogButton("Show ${app.label}", Modifier.focusRequesterIf(first, index == 0)) {
+                            state.updateArrangement(state.arrangement.unhide(app.packageName))
+                        }
+                    }
+                    DialogButton("Close", Modifier.focusRequesterIf(first, hiddenApps.isEmpty())) { showHidden = false }
+                }
+            }
+        }
+    }
+}
+
+/** What a tile does when clicked, long-pressed, focused or moved. */
+data class TileActions(
+    val onClick: (HomeEntry) -> Unit,
+    val onLongClick: (HomeEntry) -> Unit,
+    val onFocused: (HomeEntry) -> Unit,
+    val movingId: String?,
+    val onMove: (Int) -> Unit,
+    val onMoveDone: () -> Unit,
+)
+
+@Composable
+private fun TopBar(state: ShiftState, selected: Int, onSelect: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            onClick = { state.showPicker = true },
+            shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
+        ) {
+            Avatar(state.activeProfile, 40.dp)
+        }
+        Spacer(Modifier.width(16.dp))
+        TabRow(selectedTabIndex = selected, modifier = Modifier.weight(1f)) {
+            Section.entries.forEachIndexed { index, section ->
+                Tab(selected = index == selected, onFocus = { onSelect(index) }) {
+                    Text(
+                        text = section.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        Surface(
+            onClick = { state.panelOpen = true },
+            shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(TileColor, CircleShape)) {
+                Text("⚙", color = Color.White, fontSize = 20.sp)
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Clock()
     }
 }
 
@@ -120,63 +270,158 @@ private fun Clock() {
 private fun now(): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
 
 @Composable
-private fun HomeSection(apps: List<TvApp>) {
+private fun HomeSection(state: ShiftState, entries: List<HomeEntry>, focused: HomeEntry?, actions: TileActions) {
     Column {
+        FeaturedBanner(state, focused)
+        Spacer(Modifier.height(20.dp))
         Text("Your apps", style = MaterialTheme.typography.titleLarge, color = Color.White)
-        Spacer(Modifier.height(12.dp))
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(vertical = 12.dp),
         ) {
-            items(apps.take(12), key = { it.packageName }) { app ->
-                AppTile(app, Modifier.width(200.dp))
+            items(entries, key = { it.id }) { entry ->
+                EntryTile(entry, actions, Modifier.width(200.dp))
+            }
+        }
+        if (actions.movingId != null) {
+            Text("Moving: press left or right, then OK to drop", color = QuietText)
+        }
+    }
+}
+
+/** Top Shelf-style banner for whatever tile has focus. Server and USB content will fill it later. */
+@Composable
+private fun FeaturedBanner(state: ShiftState, entry: HomeEntry?) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(260.dp)
+            .background(TileColor, RoundedCornerShape(16.dp)),
+    ) {
+        val app = (entry as? AppEntry)?.app
+        val art = app?.art
+        if (app != null && art != null) {
+            Image(
+                bitmap = art,
+                contentDescription = null,
+                contentScale = if (app.hasBanner) ContentScale.Crop else ContentScale.Fit,
+                modifier = if (app.hasBanner) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.fillMaxHeight().aspectRatio(1f).align(Alignment.CenterEnd).padding(40.dp)
+                },
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.horizontalGradient(listOf(Color(0xE6101418), Color.Transparent))),
+        )
+        Column(modifier = Modifier.align(Alignment.CenterStart).padding(32.dp)) {
+            val title = when (entry) {
+                is AppEntry -> entry.app.label
+                is FolderEntry -> entry.folder.name
+                null -> "Hi, ${state.activeProfile.name}"
+            }
+            val subtitle = when (entry) {
+                is AppEntry -> "Press OK to open · hold OK for options"
+                is FolderEntry -> "${entry.apps.size} apps"
+                null -> "Pick an app below"
+            }
+            Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
+            Text(subtitle, style = MaterialTheme.typography.titleMedium, color = QuietText)
+        }
+    }
+}
+
+@Composable
+private fun AppsSection(entries: List<HomeEntry>, hiddenCount: Int, actions: TileActions, onShowHidden: () -> Unit) {
+    Column {
+        if (hiddenCount > 0) {
+            Row {
+                DialogButton("Hidden apps ($hiddenCount)", Modifier.width(240.dp), onShowHidden)
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        if (actions.movingId != null) {
+            Text("Moving: press left or right, then OK to drop", color = QuietText)
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(200.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(vertical = 12.dp),
+        ) {
+            items(entries, key = { it.id }) { entry -> EntryTile(entry, actions) }
+        }
+    }
+}
+
+@Composable
+private fun FolderView(entry: FolderEntry, actions: TileActions, onClose: () -> Unit) {
+    BackHandler { onClose() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF2101418))
+            .padding(horizontal = 96.dp, vertical = 48.dp),
+    ) {
+        Column {
+            Text(entry.folder.name, style = MaterialTheme.typography.displaySmall, color = Color.White)
+            Spacer(Modifier.height(24.dp))
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(200.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(entry.apps, key = { it.packageName }) { app -> EntryTile(AppEntry(app), actions) }
             }
         }
     }
 }
 
 @Composable
-private fun AppGrid(apps: List<TvApp>) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(200.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 12.dp),
-    ) {
-        items(apps, key = { it.packageName }) { app -> AppTile(app) }
+private fun EntryTile(entry: HomeEntry, actions: TileActions, modifier: Modifier = Modifier) {
+    val moving = actions.movingId == entry.id
+    val label = when (entry) {
+        is AppEntry -> entry.app.label
+        is FolderEntry -> entry.folder.name
     }
-}
-
-@Composable
-private fun AppTile(app: TvApp, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
     Column(modifier = modifier) {
         Surface(
-            onClick = { InstalledApps.launch(context, app.packageName) },
+            onClick = { if (!moving) actions.onClick(entry) },
+            onLongClick = { if (!moving) actions.onLongClick(entry) },
             shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f),
+                .aspectRatio(16f / 9f)
+                .then(if (moving) Modifier.border(3.dp, Accent, RoundedCornerShape(12.dp)) else Modifier)
+                .onFocusChanged { if (it.isFocused) actions.onFocused(entry) else if (moving) actions.onMoveDone() }
+                .onPreviewKeyEvent { event ->
+                    if (!moving) return@onPreviewKeyEvent false
+                    val isDown = event.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN
+                    when (event.key) {
+                        Key.DirectionLeft -> { if (isDown) actions.onMove(-1); true }
+                        Key.DirectionRight -> { if (isDown) actions.onMove(1); true }
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back -> {
+                            if (!isDown) actions.onMoveDone(); true
+                        }
+                        else -> false
+                    }
+                },
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().background(Color(0xFF1E252D))) {
-                val art = app.art
-                if (art != null) {
-                    Image(
-                        bitmap = art,
-                        contentDescription = app.label,
-                        contentScale = if (app.hasBanner) ContentScale.Crop else ContentScale.Fit,
-                        modifier = if (app.hasBanner) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(20.dp),
-                    )
-                } else {
-                    Text(app.label, color = Color.White)
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().background(TileColor)) {
+                when (entry) {
+                    is AppEntry -> AppArt(entry.app)
+                    is FolderEntry -> FolderArt(entry)
                 }
             }
         }
         Text(
-            text = app.label,
+            text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFFB8C2CC),
+            color = QuietText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp, start = 4.dp),
@@ -185,8 +430,98 @@ private fun AppTile(app: TvApp, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun AppArt(app: TvApp) {
+    val art = app.art
+    if (art != null) {
+        Image(
+            bitmap = art,
+            contentDescription = app.label,
+            contentScale = if (app.hasBanner) ContentScale.Crop else ContentScale.Fit,
+            modifier = if (app.hasBanner) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(20.dp),
+        )
+    } else {
+        Text(app.label, color = Color.White)
+    }
+}
+
+/** Up to four small icons in a 2x2 grid. */
+@Composable
+private fun FolderArt(entry: FolderEntry) {
+    val previews = entry.apps.take(4)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(10.dp)) {
+        previews.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                pair.forEach { app ->
+                    val art = app.art
+                    Box(modifier = Modifier.size(width = 64.dp, height = 36.dp)) {
+                        if (art != null) {
+                            Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppOptionsDialog(
+    app: TvApp,
+    inFolder: Boolean,
+    canMove: Boolean,
+    onMove: () -> Unit,
+    onAddToFolder: () -> Unit,
+    onRemoveFromFolder: () -> Unit,
+    onHide: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    ShiftDialog(title = app.label, onDismiss = onDismiss) { first ->
+        DialogButton("Open", Modifier.focusRequesterIf(first, true)) {
+            onDismiss()
+            InstalledApps.launch(context, app.packageName)
+        }
+        if (canMove) DialogButton("Move", onClick = onMove)
+        DialogButton(if (inFolder) "Move to another folder" else "Add to folder", onClick = onAddToFolder)
+        if (inFolder) DialogButton("Remove from folder", onClick = onRemoveFromFolder)
+        DialogButton("Hide", onClick = onHide)
+        DialogButton("App info") {
+            onDismiss()
+            startSafely(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
+        }
+        DialogButton("Uninstall") {
+            onDismiss()
+            startSafely(context, Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
+        }
+        DialogButton("Cancel", onClick = onDismiss)
+    }
+}
+
+@Composable
+private fun FolderOptionsDialog(
+    folder: Folder,
+    onOpen: () -> Unit,
+    onMove: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ShiftDialog(title = folder.name, onDismiss = onDismiss) { first ->
+        DialogButton("Open", Modifier.focusRequesterIf(first, true), onClick = onOpen)
+        DialogButton("Move", onClick = onMove)
+        DialogButton("Rename", onClick = onRename)
+        DialogButton("Remove folder (apps go back to Home)", onClick = onDelete)
+        DialogButton("Cancel", onClick = onDismiss)
+    }
+}
+
+@Composable
 private fun Placeholder(message: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(message, style = MaterialTheme.typography.titleMedium, color = Color(0xFFB8C2CC))
+        Text(message, style = MaterialTheme.typography.titleMedium, color = QuietText)
     }
+}
+
+private fun startSafely(context: Context, intent: Intent) {
+    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }

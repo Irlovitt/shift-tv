@@ -1,0 +1,92 @@
+package com.irlovitt.shift
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class Profile(val id: String, val name: String, val color: Int)
+
+data class Folder(val id: String, val name: String, val packages: List<String>)
+
+/** One profile's home screen layout: tile order, hidden apps and folders. */
+data class Arrangement(
+    val order: List<String> = emptyList(),
+    val hidden: Set<String> = emptySet(),
+    val folders: List<Folder> = emptyList(),
+)
+
+/** Saves profiles and layouts on the TV only. */
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("shift", Context.MODE_PRIVATE)
+
+    fun loadProfiles(): List<Profile> {
+        val raw = prefs.getString(KEY_PROFILES, null) ?: return listOf(DEFAULT_PROFILE)
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                Profile(o.getString("id"), o.getString("name"), o.getInt("color"))
+            }
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf(DEFAULT_PROFILE)
+    }
+
+    fun saveProfiles(profiles: List<Profile>) {
+        val arr = JSONArray()
+        profiles.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        prefs.edit().putString(KEY_PROFILES, arr.toString()).apply()
+    }
+
+    fun activeProfileId(profiles: List<Profile>): String {
+        val saved = prefs.getString(KEY_ACTIVE, null)
+        return profiles.firstOrNull { it.id == saved }?.id ?: profiles.first().id
+    }
+
+    fun setActiveProfileId(id: String) = prefs.edit().putString(KEY_ACTIVE, id).apply()
+
+    fun pickerOnWake(): Boolean = prefs.getBoolean(KEY_PICKER, true)
+
+    fun setPickerOnWake(value: Boolean) = prefs.edit().putBoolean(KEY_PICKER, value).apply()
+
+    fun loadArrangement(profileId: String): Arrangement {
+        val raw = prefs.getString(KEY_ARRANGEMENT + profileId, null) ?: return Arrangement()
+        return runCatching {
+            val o = JSONObject(raw)
+            val order = o.optJSONArray("order").toStrings()
+            val hidden = o.optJSONArray("hidden").toStrings().toSet()
+            val foldersArr = o.optJSONArray("folders") ?: JSONArray()
+            val folders = List(foldersArr.length()) { i ->
+                val f = foldersArr.getJSONObject(i)
+                Folder(f.getString("id"), f.getString("name"), f.optJSONArray("packages").toStrings())
+            }
+            Arrangement(order, hidden, folders)
+        }.getOrDefault(Arrangement())
+    }
+
+    fun saveArrangement(profileId: String, a: Arrangement) {
+        val folders = JSONArray()
+        a.folders.forEach { f ->
+            folders.put(JSONObject().put("id", f.id).put("name", f.name).put("packages", JSONArray(f.packages)))
+        }
+        val o = JSONObject()
+            .put("order", JSONArray(a.order))
+            .put("hidden", JSONArray(a.hidden.toList()))
+            .put("folders", folders)
+        prefs.edit().putString(KEY_ARRANGEMENT + profileId, o.toString()).apply()
+    }
+
+    fun removeArrangement(profileId: String) = prefs.edit().remove(KEY_ARRANGEMENT + profileId).apply()
+
+    private fun JSONArray?.toStrings(): List<String> =
+        if (this == null) emptyList() else List(length()) { getString(it) }
+
+    companion object {
+        private const val KEY_PROFILES = "profiles"
+        private const val KEY_ACTIVE = "active_profile"
+        private const val KEY_PICKER = "picker_on_wake"
+        private const val KEY_ARRANGEMENT = "arrangement_"
+        val DEFAULT_PROFILE = Profile(id = "default", name = "Me", color = 0)
+
+        fun newId(): String = UUID.randomUUID().toString().take(8)
+    }
+}

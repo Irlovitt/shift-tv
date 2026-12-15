@@ -1,0 +1,138 @@
+@file:OptIn(ExperimentalTvMaterial3Api::class)
+
+package com.irlovitt.shift
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Button
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+
+/** Slide-in panel from the right: profiles, volume and shortcuts. */
+@Composable
+fun QuickPanel(state: ShiftState) {
+    val context = LocalContext.current
+    val first = remember { FocusRequester() }
+    var adding by remember { mutableStateOf(false) }
+    BackHandler { state.panelOpen = false }
+
+    Box(
+        contentAlignment = Alignment.CenterEnd,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000)),
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(420.dp)
+                .background(PanelColor)
+                .verticalScroll(rememberScrollState())
+                .padding(28.dp),
+        ) {
+            Text("Quick settings", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+
+            SectionLabel("Profile")
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                state.profiles.forEach { profile ->
+                    val isActive = profile.id == state.activeProfileId
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            onClick = { state.switchProfile(profile.id) },
+                            shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
+                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
+                            modifier = if (isActive) Modifier.focusRequester(first) else Modifier,
+                        ) {
+                            Avatar(profile, 56.dp)
+                        }
+                        Text(
+                            text = profile.name,
+                            color = if (isActive) Color.White else QuietText,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+            }
+            DialogButton("Add profile") { adding = true }
+            if (state.profiles.size > 1) {
+                DialogButton("Remove ${state.activeProfile.name}") { state.removeActiveProfile() }
+                DialogButton("\"Who's watching?\" on wake: ${if (state.pickerOnWake) "On" else "Off"}") {
+                    state.updatePickerOnWake(!state.pickerOnWake)
+                }
+            }
+
+            SectionLabel("Volume")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { adjustVolume(context, AudioManager.ADJUST_LOWER) }) { Text("−") }
+                Button(onClick = { adjustVolume(context, AudioManager.ADJUST_TOGGLE_MUTE) }) { Text("Mute") }
+                Button(onClick = { adjustVolume(context, AudioManager.ADJUST_RAISE) }) { Text("+") }
+            }
+
+            SectionLabel("More")
+            DialogButton("Fire TV settings") {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                state.panelOpen = false
+            }
+            DialogButton("Close") { state.panelOpen = false }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+
+    if (adding) {
+        NameDialog(
+            title = "New profile",
+            initial = "",
+            onDone = { name -> adding = false; state.addProfile(name) },
+            onDismiss = { adding = false },
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, color = QuietText, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+}
+
+private fun adjustVolume(context: Context, direction: Int) {
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+}

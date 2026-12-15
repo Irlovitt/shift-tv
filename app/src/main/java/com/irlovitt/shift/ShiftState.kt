@@ -1,0 +1,59 @@
+package com.irlovitt.shift
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** App-wide state the activity can also reach (remote keys, screen wake). */
+class ShiftState(private val store: Store) {
+    var profiles by mutableStateOf(store.loadProfiles())
+        private set
+    var activeProfileId by mutableStateOf(store.activeProfileId(profiles))
+        private set
+    var pickerOnWake by mutableStateOf(store.pickerOnWake())
+        private set
+    var arrangement by mutableStateOf(store.loadArrangement(activeProfileId))
+        private set
+
+    var showPicker by mutableStateOf(false)
+    var panelOpen by mutableStateOf(false)
+
+    val activeProfile: Profile get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
+
+    fun maybeShowPicker() {
+        if (pickerOnWake && profiles.size > 1) showPicker = true
+    }
+
+    fun switchProfile(id: String) {
+        activeProfileId = id
+        store.setActiveProfileId(id)
+        arrangement = store.loadArrangement(id)
+        showPicker = false
+    }
+
+    fun addProfile(name: String) {
+        val profile = Profile(Store.newId(), name.trim().ifEmpty { "Profile ${profiles.size + 1}" }, profiles.size % AVATAR_COLORS.size)
+        profiles = profiles + profile
+        store.saveProfiles(profiles)
+        switchProfile(profile.id)
+    }
+
+    fun removeActiveProfile() {
+        if (profiles.size <= 1) return
+        val removed = activeProfileId
+        profiles = profiles.filterNot { it.id == removed }
+        store.saveProfiles(profiles)
+        store.removeArrangement(removed)
+        switchProfile(profiles.first().id)
+    }
+
+    fun updatePickerOnWake(value: Boolean) {
+        pickerOnWake = value
+        store.setPickerOnWake(value)
+    }
+
+    fun updateArrangement(a: Arrangement) {
+        arrangement = a
+        store.saveArrangement(activeProfileId, a)
+    }
+}
