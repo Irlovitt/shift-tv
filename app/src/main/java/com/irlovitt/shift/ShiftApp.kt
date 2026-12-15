@@ -73,7 +73,7 @@ private val Background = Color(0xFF101418)
 private val TileColor = Color(0xFF1E252D)
 
 private enum class Section(val title: String) {
-    Home("Home"), Movies("Movies"), Shows("Shows"), LiveTv("Live TV"), Games("Games"), Apps("Apps")
+    Home("Home"), Movies("Movies"), Shows("Shows"), Music("Music"), LiveTv("Live TV"), Games("Games"), Apps("Apps")
 }
 
 @Composable
@@ -130,6 +130,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                     Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
                     Section.Movies -> Placeholder("Movies from your Plex, Jellyfin and Emby servers will appear here.")
                     Section.Shows -> Placeholder("Shows from your Plex, Jellyfin and Emby servers will appear here.")
+                    Section.Music -> Placeholder("Music from your Plex, Jellyfin and Emby libraries will appear here.")
                     Section.LiveTv -> Placeholder("The Live TV guide will appear here.")
                     Section.Games -> Placeholder("Your game library will appear here.")
                 }

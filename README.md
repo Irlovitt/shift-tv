@@ -14,7 +14,7 @@ A lightweight, server-first, ad-free home screen for Fire TV. Shift runs on top 
 - Close apps in the quick panel: tick one or more apps and close them to free memory. To list only recently used apps, grant usage access once: `adb shell appops set com.irlovitt.shift GET_USAGE_STATS allow`
 - System viewer in the quick panel: memory, CPU speed per core, chip temperature, network speed, storage and up time, with an optional corner readout
 
-Movies, Shows, Live TV and Games are placeholders.
+Movies, Shows, Music, Live TV and Games are placeholders.
 
 ## Planned
 
