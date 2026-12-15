@@ -2,6 +2,8 @@
 
 package com.irlovitt.shift
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -98,3 +100,12 @@ fun NameDialog(title: String, initial: String, onDone: (String) -> Unit, onDismi
         DialogButton("Cancel", onClick = onDismiss)
     }
 }
+
+/**
+ * Keeps remote focus inside an overlay (quick panel, full-screen pages) so pressing past its edge
+ * can't move the selection onto the screen hidden behind it.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.trapFocus(): Modifier = this
+    .focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }
+    .focusGroup()

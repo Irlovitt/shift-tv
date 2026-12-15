@@ -136,7 +136,7 @@ fun GamesTab(refreshKey: Int) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
                     if (recentGames.isNotEmpty()) item { GameRow("Recently played", recentGames, tileHeight, first = true) { details = it } }
                     list.groupBy { it.console }.toSortedMap(compareBy { it.ordinal }).forEach { (console, consoleGames) ->
-                        item(key = console.name) { GameRow("${console.label} (${consoleGames.size})", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }, tileHeight, first = recentGames.isEmpty() && console == list.minOf { it.console }) { details = it } }
+                        item(key = console.name) { GameRow("${console.label}  \u00b7  ${consoleGames.size} game${if (consoleGames.size == 1) "" else "s"}", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }, tileHeight, first = recentGames.isEmpty() && console == list.minOf { it.console }) { details = it } }
                     }
                     item(key = "pc") { PcGamesRow() }
                     item(key = "android") { AndroidGamesRow(androidGames) }

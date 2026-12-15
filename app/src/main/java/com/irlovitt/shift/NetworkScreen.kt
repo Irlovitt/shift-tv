@@ -108,6 +108,7 @@ fun NetworkScreen(state: ShiftState) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .trapFocus()
             .background(Color(0xF7101418))
             .padding(horizontal = 64.dp, vertical = 32.dp),
     ) {

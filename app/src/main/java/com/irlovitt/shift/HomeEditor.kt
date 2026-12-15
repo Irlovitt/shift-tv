@@ -57,6 +57,7 @@ fun HomeEditor(state: ShiftState, labelFor: (String) -> String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .trapFocus()
             .background(Color(0xF7101418))
             .padding(horizontal = 96.dp, vertical = 40.dp),
     ) {

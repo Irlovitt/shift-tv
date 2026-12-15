@@ -71,6 +71,7 @@ fun QuickPanel(state: ShiftState) {
                 .fillMaxHeight()
                 .width(420.dp)
                 .background(PanelColor)
+                .trapFocus()
                 .verticalScroll(rememberScrollState())
                 .padding(28.dp),
         ) {
