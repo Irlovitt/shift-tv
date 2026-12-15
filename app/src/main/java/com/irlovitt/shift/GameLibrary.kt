@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -98,18 +99,43 @@ object GameLibrary {
     }
 
     /** Walks the roots and recognizes games by folder name, then by file type. */
+    /** A file or folder, either a plain path or a document from a drive picked in the folder picker. */
+    private class Node(val name: String, val isDir: Boolean, val location: String, val list: () -> List<Node>)
+
+    private fun fileNode(f: File): Node = Node(f.name, f.isDirectory, f.absolutePath) { f.listFiles().orEmpty().map(::fileNode) }
+
+    private fun docNode(context: Context, tree: Uri, docId: String, name: String, isDir: Boolean): Node =
+        Node(name, isDir, DocumentsContract.buildDocumentUriUsingTree(tree, docId).toString()) {
+            Docs.children(context, tree, docId).map { docNode(context, tree, it.id, it.name, it.isDir) }
+        }
+
+    /** Drives the viewer picked in the folder picker (works without All files access). */
+    fun pickedDrives(context: Context): List<Uri> =
+        context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }
+
+    fun hasAnyAccess(context: Context) = hasStorageAccess(context) || pickedDrives(context).isNotEmpty()
+
+    /** Intent for the folder picker, opened on the USB drive where Android allows that. */
+    fun pickDriveIntent(context: Context): Intent {
+        val sm = context.getSystemService(StorageManager::class.java)
+        val usb = sm?.storageVolumes.orEmpty().firstOrNull { it.isRemovable }
+        val intent = if (usb != null && Build.VERSION.SDK_INT >= 29) usb.createOpenDocumentTreeIntent() else Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        return intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+    }
+
+    /** Walks USB drives and picked drives and recognizes games by folder name, then by file type. */
     fun scan(context: Context): List<Game> {
         val games = mutableListOf<Game>()
-        fun walk(dir: File, depth: Int, hint: Console?) {
+        fun walk(dir: Node, depth: Int, hint: Console?) {
             if (depth > 5 || games.size > 5000) return
-            val children = dir.listFiles() ?: return
+            val children = runCatching { dir.list() }.getOrDefault(emptyList())
             val discFolders = mutableSetOf<String>()
             // Multi-disc sets: prefer an .m3u, otherwise one .cue per game; skip the .bin tracks.
             val names = children.map { it.name.lowercase() }.toSet()
             for (f in children.sortedBy { it.name.lowercase() }) {
                 val name = f.name
                 if (name.startsWith(".") || name.equals("Android", true) || name.equals("LOST.DIR", true)) continue
-                if (f.isDirectory) {
+                if (f.isDir) {
                     val key = name.lowercase().replace(Regex("[^a-z0-9]"), "")
                     walk(f, depth + 1, Console.entries.firstOrNull { key in it.folders } ?: hint)
                     continue
@@ -117,19 +143,22 @@ object GameLibrary {
                 val ext = name.substringAfterLast('.', "").lowercase()
                 val base = name.substringBeforeLast('.')
                 if (ext == "bin" && ("${base.lowercase()}.cue" in names || hint != Console.Genesis)) continue
-                if (ext in setOf("cue", "chd", "pbp") && names.any { it.endsWith(".m3u") }) {
-                    if (names.any { it.endsWith(".m3u") && base.lowercase().startsWith(it.removeSuffix(".m3u")) }) continue
-                }
+                if (ext in setOf("cue", "chd", "pbp") && names.any { it.endsWith(".m3u") && base.lowercase().startsWith(it.removeSuffix(".m3u")) }) continue
                 val console = when {
                     hint != null && (ext in hint.extensions || ext in Console.sharedExtensions) -> hint
                     else -> Console.entries.firstOrNull { ext in it.extensions }
                 } ?: continue
                 val title = cleanTitle(base)
-                if (discFolders.add(title) || console != Console.PS1) games += Game(base, f.absolutePath, console)
+                if (discFolders.add(title) || console != Console.PS1) games += Game(base, f.location, console)
             }
         }
-        roots(context).forEach { walk(it, 0, null) }
-        return games.distinctBy { it.path }
+        if (hasStorageAccess(context)) roots(context).forEach { walk(fileNode(it), 0, null) }
+        pickedDrives(context).forEach { tree ->
+            val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return@forEach
+            walk(docNode(context, tree, rootId, "", true), 0, null)
+        }
+        // The same game can be reachable both ways; keep one.
+        return games.distinctBy { it.console.name + "/" + it.title }
     }
 
     /** "Super Mario World (USA) [!]" → "Super Mario World". */
@@ -139,6 +168,7 @@ object GameLibrary {
     /** Starts the game straight in RetroArch with the right core; RetroArch's menu stays out of the way. */
     fun launch(context: Context, game: Game): Boolean {
         val pkg = retroArch(context) ?: return false
+        if (game.path.startsWith("content://")) return false
         val intent = Intent(Intent.ACTION_MAIN)
             .setComponent(ComponentName(pkg, ACTIVITY))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -35,6 +36,7 @@ import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.GLRetroViewData
 import com.swordfish.libretrodroid.ShaderConfig
 import com.swordfish.libretrodroid.Variable
+import com.swordfish.libretrodroid.VirtualFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,7 +87,7 @@ class GameActivity : ComponentActivity() {
                         lifecycleScope.launch { status = "Getting the ${console.label} emulator (first time only)… $p%" }
                     }
                     lifecycleScope.launch { status = "Loading…" }
-                    core to romPath(path, console)
+                    core to prepareRom(path, console)
                 }
             }
             prepared.onSuccess { (core, rom) -> startGame(core, rom) }
@@ -93,9 +95,36 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    /** Either a file path, or a list of files opened from a drive picked in the folder picker. */
+    private sealed class Rom {
+        class Path(val path: String) : Rom()
+        class Virtual(val files: List<VirtualFile>) : Rom()
+    }
+
+    private fun prepareRom(path: String, console: Console): Rom {
+        val isZip = path.endsWith(".zip", true) || (path.startsWith("content://") && Docs.name(Uri.parse(path)).endsWith(".zip", true))
+        if (path.startsWith("content://")) {
+            val uri = Uri.parse(path)
+            if (isZip && console != Console.Arcade) {
+                val copy = File(cacheDir, "download.zip")
+                contentResolver.openInputStream(uri)!!.use { i -> copy.outputStream().use { i.copyTo(it) } }
+                return Rom.Path(unzip(copy.absolutePath))
+            }
+            val name = Docs.name(uri)
+            val files = mutableListOf(VirtualFile("/vfs/$name", contentResolver.openFileDescriptor(uri, "r")!!))
+            // Disc images: the .cue/.m3u points at other files in the same folder.
+            if (name.substringAfterLast('.').lowercase() in setOf("cue", "m3u", "gdi", "ccd")) {
+                Docs.siblings(this, uri).forEach { (n, u) ->
+                    runCatching { contentResolver.openFileDescriptor(u, "r") }.getOrNull()?.let { files += VirtualFile("/vfs/$n", it) }
+                }
+            }
+            return Rom.Virtual(files)
+        }
+        return Rom.Path(if (isZip && console != Console.Arcade) unzip(path) else path)
+    }
+
     /** Most cores can't open .zip files themselves; unpack the game into the cache first. */
-    private fun romPath(path: String, console: Console): String {
-        if (console == Console.Arcade || !path.endsWith(".zip", true)) return path
+    private fun unzip(path: String): String {
         val out = File(cacheDir, "rom").apply { deleteRecursively(); mkdirs() }
         ZipFile(path).use { zip ->
             val entry = zip.entries().asSequence().filter { !it.isDirectory }.maxByOrNull { it.size } ?: error("Empty zip")
@@ -110,10 +139,13 @@ class GameActivity : ComponentActivity() {
     private fun stateFile() = File(saveDir("states"), safeName() + ".state")
     private fun safeName() = game.title.replace(Regex("[^A-Za-z0-9 ._()-]"), "_")
 
-    private fun startGame(core: File, rom: String) {
+    private fun startGame(core: File, rom: Rom) {
         val data = GLRetroViewData(this).apply {
             coreFilePath = core.absolutePath
-            gameFilePath = rom
+            when (rom) {
+                is Rom.Path -> gameFilePath = rom.path
+                is Rom.Virtual -> gameVirtualFiles = rom.files
+            }
             systemDirectory = File(filesDir, "system").apply { mkdirs() }.absolutePath
             savesDirectory = saveDir("saves").absolutePath
             variables = Cores.variables(game.console).map { Variable(it.key, it.value) }.toTypedArray()

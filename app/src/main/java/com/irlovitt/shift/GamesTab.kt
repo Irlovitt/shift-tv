@@ -3,6 +3,9 @@
 package com.irlovitt.shift
 
 import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +56,7 @@ fun GamesTab(refreshKey: Int) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("shift", Context.MODE_PRIVATE) }
     val retroArch = remember(refreshKey) { GameLibrary.retroArch(context) }
-    var access by remember(refreshKey) { mutableStateOf(GameLibrary.hasStorageAccess(context)) }
+    var access by remember(refreshKey) { mutableStateOf(GameLibrary.hasAnyAccess(context)) }
     var rescan by remember { mutableIntStateOf(0) }
     val games by produceState<List<Game>?>(initialValue = null, access, rescan, refreshKey) {
         value = if (access) withContext(Dispatchers.IO) { runCatching { GameLibrary.scan(context) }.getOrDefault(emptyList()) } else emptyList()
@@ -61,6 +64,19 @@ fun GamesTab(refreshKey: Int) {
     var recent by remember { mutableStateOf(prefs.getString("recent_games", "").orEmpty().split('\n').filter { it.isNotBlank() }) }
     var message by remember { mutableStateOf<String?>(null) }
     var emulatorsOpen by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            access = GameLibrary.hasAnyAccess(context)
+            rescan++
+        }
+    }
+    fun pickDrive() {
+        if (runCatching { picker.launch(GameLibrary.pickDriveIntent(context)) }.isFailure) {
+            message = "This Fire TV doesn't include Android's folder picker. Use the adb command shown instead."
+        }
+    }
 
     fun play(game: Game) {
         when {
@@ -76,6 +92,7 @@ fun GamesTab(refreshKey: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DialogButton("Rescan USB", Modifier.width(180.dp)) { rescan++ }
             DialogButton("Emulators", Modifier.width(170.dp)) { emulatorsOpen = true }
+            if (access) DialogButton("Add a drive", Modifier.width(180.dp)) { pickDrive() }
             if (retroArch != null) DialogButton("Open RetroArch", Modifier.width(200.dp)) { GameLibrary.openRetroArch(context) }
             DialogButton("Cloud and Android games", Modifier.width(280.dp)) { openAppstoreSearch(context, "games") }
         }
@@ -84,11 +101,13 @@ fun GamesTab(refreshKey: Int) {
         when {
             !access -> SetupCard(
                 "Let Shift read your USB stick",
-                "Fire TV's own switch for this is broken (choosing All Files just bounces back), so grant it once from your computer:\n" +
-                    "adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow\n" +
-                    "Then choose Check again.",
-                "Check again",
-            ) { access = GameLibrary.hasStorageAccess(context); if (!access) message = "Not allowed yet. Run the commands shown, then choose Check again." }
+                "Choose Pick USB drive, select your USB drive in the list, then choose Use this folder (or Allow). Shift remembers it.\n" +
+                    "If that doesn't work on this TV, run this once from your computer, then choose Check again:\n" +
+                    "adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow",
+                "Pick USB drive",
+                secondLabel = "Check again",
+                onSecond = { access = GameLibrary.hasAnyAccess(context); if (access) rescan++ else message = "Not allowed yet." },
+            ) { pickDrive() }
             list == null -> Text("Looking for games…", color = QuietText)
             list.isEmpty() -> SetupCard(
                 "No games found",
@@ -118,14 +137,24 @@ fun GamesTab(refreshKey: Int) {
 }
 
 @Composable
-private fun SetupCard(title: String, body: String, button: String, onClick: () -> Unit) {
+private fun SetupCard(
+    title: String,
+    body: String,
+    button: String,
+    secondLabel: String? = null,
+    onSecond: () -> Unit = {},
+    onClick: () -> Unit,
+) {
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth().background(PanelColor, RoundedCornerShape(16.dp)).padding(24.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
         Text(body, color = QuietText)
-        DialogButton(button, Modifier.width(240.dp), onClick)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DialogButton(button, Modifier.width(240.dp), onClick)
+            if (secondLabel != null) DialogButton(secondLabel, Modifier.width(200.dp), onSecond)
+        }
     }
 }
 
