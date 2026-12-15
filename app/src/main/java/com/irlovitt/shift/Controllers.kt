@@ -88,7 +88,7 @@ object Controllers {
 
     private fun inputDevices(context: Context): List<InputDevice> {
         val im = context.getSystemService(InputManager::class.java) ?: return emptyList()
-        return im.inputDeviceIds.mapNotNull { im.getInputDevice(it) }
+        return im.inputDeviceIds.toList().mapNotNull { im.getInputDevice(it) }
             .filter { !it.isVirtual && (Build.VERSION.SDK_INT < 29 || it.isExternal) }
             .distinctBy { it.descriptor }
     }
