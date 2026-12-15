@@ -13,6 +13,7 @@ android {
         // Fire OS 7 is API 28; Fire OS 8 is API 30; Fire OS 14 is API 34.
         minSdk = 28
         targetSdk = 34
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }

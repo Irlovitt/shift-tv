@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -119,11 +121,15 @@ fun GamesTab(refreshKey: Int) {
                 onSecond = { access = GameLibrary.hasAnyAccess(context); if (access) rescan++ else message = "Not allowed yet." },
             ) { settingUp = true }
             list == null -> Text("Looking for games…", color = QuietText)
-            list.isEmpty() -> SetupCard(
-                "No games found",
-                "Put games on a USB stick in one folder per console, named like nes, snes, n64, gb, gbc, gba, genesis, ps1 or arcade. Plug it into the TV and choose Rescan USB. Each console's emulator downloads itself the first time you play.",
-                "Rescan USB",
-            ) { rescan++ }
+            list.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                SetupCard(
+                    "No games found",
+                    "Put games on a USB stick in one folder per console, named like nes, snes, n64, gb, gbc, gba, genesis, ps1 or arcade. Plug it into the TV and choose Rescan USB. Each console's emulator downloads itself the first time you play.",
+                    "Rescan USB",
+                ) { rescan++ }
+                PcGamesRow()
+                AndroidGamesRow(androidGames)
+            }
             else -> {
                 val byPath = list.associateBy { it.path }
                 val recentGames = recent.mapNotNull { byPath[it] }
@@ -132,6 +138,7 @@ fun GamesTab(refreshKey: Int) {
                     list.groupBy { it.console }.toSortedMap(compareBy { it.ordinal }).forEach { (console, consoleGames) ->
                         item(key = console.name) { GameRow("${console.label} (${consoleGames.size})", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }, tileHeight, first = recentGames.isEmpty() && console == list.minOf { it.console }) { details = it } }
                     }
+                    item(key = "pc") { PcGamesRow() }
                     item(key = "android") { AndroidGamesRow(androidGames) }
                 }
             }
