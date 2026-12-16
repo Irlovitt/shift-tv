@@ -67,6 +67,7 @@ fun MusicTab(refreshKey: Int) {
                 Text("Press a station to listen. Up and Down change station; an album plays in order.", color = QuietText, style = MaterialTheme.typography.labelMedium)
             }
         }
+        if (Plex.isConnected(context)) item(key = "plex") { PlexRows("artist", refreshKey + version) }
         if (favorites.isNotEmpty()) item(key = "fav") { StationRow("Your favorite stations", favorites) }
         if (prefs.getBoolean("music_local", true)) item(key = "local") {
             AlbumRow("Music on USB and this TV") { MusicFiles.local(context) }
@@ -126,6 +127,8 @@ private fun MusicSetup(onDone: () -> Unit) {
     var genresOpen by remember { mutableStateOf(false) }
     var addingShare by remember { mutableStateOf(false) }
     var serverNote by remember { mutableStateOf<String?>(null) }
+    var plexConnect by remember { mutableStateOf(false) }
+    if (plexConnect) PlexConnectDialog { plexConnect = false; version++ }
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
 
     Column(
@@ -154,7 +157,10 @@ private fun MusicSetup(onDone: () -> Unit) {
         DialogButton("+  Add a network share (Windows, Mac or NAS folder)") { addingShare = true }
 
         Text("Music servers", color = Accent, style = MaterialTheme.typography.labelLarge)
-        listOf("Plex", "Jellyfin", "Emby", "Navidrome / Subsonic").forEach { name ->
+        if (Plex.isConnected(context)) {
+            DialogButton("Plex: connected to ${Plex.serverName(context)} \u2014 disconnect") { Plex.disconnect(context); version++ }
+        } else DialogButton("Plex: connect") { plexConnect = true }
+        listOf("Jellyfin", "Emby", "Navidrome / Subsonic").forEach { name ->
             DialogButton("$name: connect") { serverNote = name }
         }
         DialogButton("Done  \u2192") { onDone() }
@@ -172,7 +178,7 @@ private fun MusicSetup(onDone: () -> Unit) {
     if (addingShare) AddShareFlow { addingShare = false; version++ }
     serverNote?.let { name ->
         ShiftDialog(title = name, onDismiss = { serverNote = null }) { focus ->
-            Text("Signing in to $name from Shift is the next piece being built; it will fill Music, Movies and Shows from your server. Its app works today from the Apps tab.", color = Color.White)
+            Text("$name sign-in comes next, the same way Plex works now. Its app works today from the Apps tab.", color = Color.White)
             DialogButton("OK", Modifier.focusRequesterIf(focus, true)) { serverNote = null }
         }
     }

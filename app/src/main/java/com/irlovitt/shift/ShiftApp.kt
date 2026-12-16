@@ -145,7 +145,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                     Section.Home -> HomeSection(state, apps, entries, focused, tileActions)
                     Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
                     Section.Movies -> MoviesTab(refreshKey)
-                    Section.Shows -> MoviesEmpty("shows")
+                    Section.Shows -> ShowsTab(refreshKey)
                     Section.Music -> MusicTab(refreshKey)
                     Section.LiveTv -> LiveTvTab(refreshKey)
                     Section.Games -> GamesTab(refreshKey)
@@ -370,6 +370,7 @@ private fun HomeSection(
         }
         // Your apps stay on top; Continue and Recently added come and go below them.
         HomeMediaRows(state.homeRefresh)
+        PlexHomeRow(state.homeRefresh)
     }
 }
 

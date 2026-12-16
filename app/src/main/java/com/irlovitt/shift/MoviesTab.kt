@@ -64,9 +64,10 @@ fun MoviesTab(refreshKey: Int) {
         item(key = "top") {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 DialogButton("Set up Movies", Modifier.width(190.dp)) { prefs.edit().putBoolean("movies_setup_done", false).apply(); setupDone = false }
-                Text("Movies from USB, this TV and your network shares. Plex, Jellyfin and Emby are coming next.", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                Text("Movies from Plex, USB, this TV and your network shares. Jellyfin and Emby are coming next.", color = QuietText, style = MaterialTheme.typography.labelMedium)
             }
         }
+        if (Plex.isConnected(context)) item(key = "plex") { PlexRows("movie", refreshKey + version) }
         if (prefs.getBoolean("movies_local", true)) item(key = "local") { MovieRow("On USB and this TV", refreshKey, onOpen = { details = it }) { Movies.local(context) } }
         shares.forEach { sh -> item(key = "sh_${sh.host}_${sh.share}_${sh.path}") { MovieRow("${sh.name} (network)", refreshKey, onOpen = { details = it }) { Movies.fromShare(context, sh) } } }
         item(key = "empty") {
@@ -166,7 +167,9 @@ private fun MoviesSetup(onDone: () -> Unit) {
     val shares = remember(version) { MusicFiles.shares(context) }
     var adding by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
+    var plexConnect by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
+    if (plexConnect) PlexConnectDialog { plexConnect = false; version++ }
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth().background(PanelColor, RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(28.dp),
@@ -185,13 +188,16 @@ private fun MoviesSetup(onDone: () -> Unit) {
         shares.forEach { sh -> Text("• ${sh.name}  (\\\\${sh.host}\\${sh.share})", color = Color.White) }
         DialogButton("+  Add a network share (Windows, Mac or NAS folder)") { adding = true }
         Text("Media servers", color = Accent, style = MaterialTheme.typography.labelLarge)
-        listOf("Plex", "Jellyfin", "Emby").forEach { name -> DialogButton("$name: connect") { note = name } }
+        if (Plex.isConnected(context)) {
+            DialogButton("Plex: connected to ${Plex.serverName(context)} \u2014 disconnect") { Plex.disconnect(context); version++ }
+        } else DialogButton("Plex: connect") { plexConnect = true }
+        listOf("Jellyfin", "Emby").forEach { name -> DialogButton("$name: connect") { note = name } }
         DialogButton("Done  →") { onDone() }
     }
     if (adding) AddShareFlow { adding = false; version++ }
     note?.let { name ->
         ShiftDialog(title = name, onDismiss = { note = null }) { focus ->
-            Text("Signing in to $name from Shift is the next piece being built; it fills Movies, Shows and Music from your server. Its app works today from the Apps tab.", color = Color.White)
+            Text("Jellyfin and Emby sign-in come next, the same way Plex works now. Their apps work today from the Apps tab.", color = Color.White)
             DialogButton("OK", Modifier.focusRequesterIf(focus, true)) { note = null }
         }
     }

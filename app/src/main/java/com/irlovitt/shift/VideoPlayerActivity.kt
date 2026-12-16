@@ -20,12 +20,28 @@ import androidx.media3.ui.PlayerView
 class VideoPlayerActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private lateinit var uri: String
+    // Plex: the item's key, and the server-converted stream to fall back to if the file won't play directly.
+    private var plexKey: String? = null
+    private var fallback: String? = null
+    private var triedFallback = false
+    private val progress = android.os.Handler(android.os.Looper.getMainLooper())
+    private val report = object : Runnable {
+        override fun run() {
+            val key = plexKey ?: return
+            val pos = player.currentPosition; val dur = player.duration.coerceAtLeast(0)
+            val state = if (player.isPlaying) "playing" else "paused"
+            Thread { runCatching { Plex.reportProgress(this@VideoPlayerActivity, key, pos, dur, state) } }.start()
+            progress.postDelayed(this, 10_000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NowPlaying.pauseForVideo()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         uri = intent.getStringExtra(EXTRA_URI) ?: run { finish(); return }
+        plexKey = intent.getStringExtra(EXTRA_PLEX_KEY)
+        fallback = intent.getStringExtra(EXTRA_FALLBACK)
         player = musicPlayer(this)
         val view = PlayerView(this).apply {
             this.player = this@VideoPlayerActivity.player
@@ -36,6 +52,16 @@ class VideoPlayerActivity : ComponentActivity() {
         setContentView(view)
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                val fb = fallback
+                if (fb != null && !triedFallback) {
+                    // The TV can't play this file as-is: ask the server to convert it.
+                    triedFallback = true
+                    val at = player.currentPosition
+                    player.setMediaItem(MediaItem.Builder().setUri(fb).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).build())
+                    if (at > 0) player.seekTo(at)
+                    player.prepare(); player.playWhenReady = true
+                    return
+                }
                 Toast.makeText(this@VideoPlayerActivity, "This video couldn't be played (${error.errorCodeName}).", Toast.LENGTH_LONG).show()
                 finish()
             }
@@ -44,7 +70,12 @@ class VideoPlayerActivity : ComponentActivity() {
             }
         })
         player.setMediaItem(MediaItem.fromUri(uri))
-        val resume = if (intent.getBooleanExtra(EXTRA_FROM_START, false)) 0 else Movies.resumeAt(this, uri)
+        val resume = when {
+            intent.getBooleanExtra(EXTRA_FROM_START, false) -> 0
+            plexKey != null -> intent.getLongExtra(EXTRA_OFFSET, 0)
+            else -> Movies.resumeAt(this, uri)
+        }
+        if (plexKey != null) progress.postDelayed(report, 10_000)
         if (resume > 0) player.seekTo(resume)
         player.prepare()
         player.playWhenReady = true
@@ -67,6 +98,11 @@ class VideoPlayerActivity : ComponentActivity() {
             val dur = player.duration
             // Near the end counts as watched.
             val done = dur > 0 && pos > dur - 120_000
+            progress.removeCallbacks(report)
+            plexKey?.let { key ->
+                val app = applicationContext
+                Thread { runCatching { Plex.reportProgress(app, key, pos, dur, "stopped"); if (done) Plex.markWatched(app, key) } }.start()
+            }
             Movies.saveResume(this, uri, if (done) 0 else pos)
             val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { android.net.Uri.parse(uri).lastPathSegment.orEmpty() }
             if (done || pos < 60_000) History.forget(this, "movie:$uri")
@@ -82,6 +118,25 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_FROM_START = "from_start"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_ART = "art"
+        private const val EXTRA_PLEX_KEY = "plex_key"
+        private const val EXTRA_FALLBACK = "fallback"
+        private const val EXTRA_OFFSET = "offset"
+
+        /** Plays a Plex item: the file directly, with the server's conversion as backup; resumes where Plex says. */
+        fun startPlex(context: Context, item: PlexItem, fromStart: Boolean = false) {
+            val direct = Plex.directUrl(context, item) ?: Plex.transcodeUrl(context, item) ?: return
+            context.startActivity(
+                Intent(context, VideoPlayerActivity::class.java)
+                    .putExtra(EXTRA_URI, direct)
+                    .putExtra(EXTRA_FROM_START, fromStart)
+                    .putExtra(EXTRA_TITLE, if (item.type == "episode") "${item.grandparentTitle}: ${item.title}" else item.title)
+                    .putExtra(EXTRA_ART, Plex.image(context, item.thumb, 300, 450))
+                    .putExtra(EXTRA_PLEX_KEY, item.ratingKey)
+                    .putExtra(EXTRA_FALLBACK, Plex.transcodeUrl(context, item))
+                    .putExtra(EXTRA_OFFSET, item.viewOffsetMs)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
 
         fun start(context: Context, uri: String, fromStart: Boolean = false, title: String = "", art: String? = null) {
             context.startActivity(
