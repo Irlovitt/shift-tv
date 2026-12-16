@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
      * The remote's Settings and Menu buttons open the quick panel, when Fire OS passes them to Shift.
      * Holding Menu opens the Home screen editor.
      */
-    // Double-tap Left or Right: run to the start or end of the row.
+    // Double-tap a direction: the second tap moves three places instead of one.
     private var lastSideKey = 0
     private var lastSideTime = 0L
     private var sweeping = false
@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         var steps = 0
         val step = object : Runnable {
             override fun run() {
-                if (steps >= 80 || !sweeping) { sweeping = false; return }
+                if (steps >= 3 || !sweeping) { sweeping = false; return }
                 val t = android.os.SystemClock.uptimeMillis()
                 super@MainActivity.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, keyCode, 0))
                 super@MainActivity.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, keyCode, 0))
@@ -109,8 +109,7 @@ class MainActivity : ComponentActivity() {
             if (double) {
                 lastSideTime = 0
                 if (state.navSounds) sounds?.playSelect()
-                // Long lists (like the TV guide) jump straight there; everything else runs focus to the edge.
-                if (Jump.handler?.invoke(event.keyCode) != true) sweep(event.keyCode)
+                sweep(event.keyCode)
                 return true
             }
         }
