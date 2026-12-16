@@ -3,6 +3,7 @@
 package com.irlovitt.shift
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -274,23 +275,35 @@ private fun LiveTvSetup(onDone: () -> Unit) {
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth().background(PanelColor, RoundedCornerShape(16.dp)).padding(28.dp),
+        modifier = Modifier.fillMaxWidth().background(PanelColor, RoundedCornerShape(16.dp))
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(28.dp),
     ) {
         Text("Set up Live TV  \u00b7  step $step of 3", style = MaterialTheme.typography.labelLarge, color = Accent)
         when (step) {
             1 -> {
-                Text("Where should your channels come from?", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Text("Choose any mix. Everything ends up in one guide, and you can change this later with Set up Live TV.", color = QuietText)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("Where should your channels come from?", style = MaterialTheme.typography.headlineSmall, color = Color.White, modifier = Modifier.weight(1f))
+                    DialogButton("Next  \u2192", Modifier.width(160.dp)) { step = if (antenna) 2 else 3 }
+                }
+                Text("Choose any mix. Everything ends up in one guide; change it later with Set up.", color = QuietText)
                 DialogButton("Antenna (the TV's built-in tuner): ${if (antenna) "On" else "Off"}", Modifier.focusRequesterIf(first, true)) {
                     antenna = !antenna; prefs.edit().putBoolean("livetv_antenna", antenna).apply()
                 }
-                FreeTv.allSources(context).forEach { src ->
-                    DialogButton("${src.name} (free, over the internet): ${if (src.id in free) "On" else "Off"}") {
-                        FreeTv.setEnabled(context, src.id, src.id !in free); version++
+                Text("Free channels over the internet", color = QuietText, style = MaterialTheme.typography.labelLarge)
+                FreeTv.allSources(context).chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { src ->
+                            DialogButton("${src.name.substringBefore(" (")}: ${if (src.id in free) "On" else "Off"}", Modifier.weight(1f)) {
+                                FreeTv.setEnabled(context, src.id, src.id !in free); version++
+                            }
+                        }
+                        if (pair.size == 1) Box(Modifier.weight(1f))
                     }
                 }
-                DialogButton("+  Add your own playlist (M3U)") { freeOpen = true }
-                DialogButton("Next") { step = if (antenna) 2 else 3 }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DialogButton("+  Add your own playlist", Modifier.weight(1f)) { freeOpen = true }
+                    DialogButton("Next  \u2192", Modifier.weight(1f)) { step = if (antenna) 2 else 3 }
+                }
             }
             2 -> {
                 Text("Scan for antenna channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
