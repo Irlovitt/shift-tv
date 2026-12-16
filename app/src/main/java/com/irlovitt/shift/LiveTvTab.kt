@@ -74,14 +74,35 @@ fun LiveTvTab(refreshKey: Int) {
             (fire + free.map { it.tv }) to (firePrograms + freePrograms)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DialogButton("Scan antenna channels", Modifier.width(260.dp).focusRequesterIf(topButton, true)) { Antenna.scan(context) }
-            DialogButton("Refresh guide", Modifier.width(200.dp)) { reload++ }
-            DialogButton("Free channels", Modifier.width(200.dp)) { freeOpen = true }
-            DialogButton("Set up Live TV", Modifier.width(200.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
-            if (!SelfSetup.isSetUp(context)) DialogButton("Set up with one press", Modifier.width(260.dp)) { settingUp = true }
+    var filter by remember { mutableStateOf<String?>(null) }
+    var focusedChannel by remember { mutableStateOf<TvChannel?>(null) }
+    var preview by remember { mutableStateOf<TvChannel?>(null) }
+    // Start the preview once the highlight rests on a channel, not while scrolling past.
+    androidx.compose.runtime.LaunchedEffect(focusedChannel) {
+        kotlinx.coroutines.delay(800)
+        preview = focusedChannel
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+      Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
+       Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DialogButton("Scan antenna", Modifier.width(160.dp).focusRequesterIf(topButton, true)) { Antenna.scan(context) }
+            DialogButton("Refresh", Modifier.width(120.dp)) { reload++ }
+            DialogButton("Free channels", Modifier.width(160.dp)) { freeOpen = true }
+            DialogButton("Set up", Modifier.width(110.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
+            if (!SelfSetup.isSetUp(context)) DialogButton("Allow access", Modifier.width(150.dp)) { settingUp = true }
         }
+        // Services in the guide: pick one to show only its channels.
+        val sources = data?.first?.map { it.source }?.distinct().orEmpty()
+        if (sources.size > 1) {
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip("All", filter == null) { filter = null } }
+                items(sources) { src -> FilterChip(src, filter == src) { filter = if (filter == src) null else src } }
+            }
+        }
+       }
+       PreviewWindow(preview)
+      }
         val d = data
         when {
             d == null -> Text("Reading Fire TV's channel list…", color = QuietText)
@@ -98,10 +119,11 @@ fun LiveTvTab(refreshKey: Int) {
                 )
             }
             else -> {
-                val (channels, programs) = d
+                val (allChannels, programs) = d
+                val channels = if (filter == null) allChannels else allChannels.filter { it.source == filter }
                 val bySource = channels.groupBy { if (it.group != null) "${it.source}  \u00b7  ${it.group}" else it.source }
                 Text(
-                    "${channels.size} channels from Fire TV" + if (programs.isEmpty()) " · no listings yet (they fill in after a scan or once the app updates its guide)" else "",
+                    "${channels.size} channels" + (filter?.let { " from $it" } ?: "") + if (programs.isEmpty()) " · no listings yet (they fill in after a scan or once the app updates its guide)" else "",
                     color = QuietText, style = MaterialTheme.typography.labelMedium,
                 )
                 Text("Tip: press Up twice quickly to jump back to the top.", color = QuietText, style = MaterialTheme.typography.labelSmall)
@@ -129,9 +151,9 @@ fun LiveTvTab(refreshKey: Int) {
                             }
                         }
                         items(list, key = { it.id }) { ch ->
-                            ChannelRow(ch, programs[ch.id].orEmpty()) {
+                            ChannelRow(ch, programs[ch.id].orEmpty(), onFocused = { focusedChannel = ch }) {
                                 if (ch.stream != null) {
-                                    StreamPlayerActivity.lineup = channels.filter { it.source == ch.source && it.stream != null }
+                                    StreamPlayerActivity.lineup = allChannels.filter { it.source == ch.source && it.stream != null }
                                     StreamPlayerActivity.guide = programs
                                 }
                                 LiveTv.watch(context, ch)
@@ -147,7 +169,7 @@ fun LiveTvTab(refreshKey: Int) {
 }
 
 @Composable
-private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onClick: () -> Unit) {
+private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onFocused: () -> Unit = {}, onClick: () -> Unit) {
     val context = LocalContext.current
     val logo by produceState<ImageBitmap?>(initialValue = null, channel.id) {
         value = withContext(Dispatchers.IO) { channel.logoUrl?.let { FreeTv.logo(context, it) } ?: LiveTv.logo(context, channel) }
@@ -162,7 +184,7 @@ private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onClick: (
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
         colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1B222A), focusedContainerColor = Color(0xFF2B3A4E)),
-        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -302,4 +324,69 @@ private fun LiveTvSetup(onDone: () -> Unit) {
     }
     if (settingUp) OnePressSetupDialog { settingUp = false }
     if (freeOpen) FreeChannelsDialog { freeOpen = false; version++ }
+}
+
+@Composable
+private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) Accent else Color(0xFF2A333D),
+            focusedContainerColor = if (selected) Accent else Color(0xFFE8EEF6),
+            contentColor = Color.White,
+            focusedContentColor = if (selected) Color.White else Color(0xFF101418),
+        ),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+    }
+}
+
+/**
+ * The corner preview, like the 1990s TV Guide channel: plays the highlighted channel small and
+ * quiet. Free channels use Shift's video player; antenna channels use the TV's tuner.
+ */
+@Composable
+private fun PreviewWindow(channel: TvChannel?) {
+    val context = LocalContext.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(width = 288.dp, height = 162.dp).background(Color.Black, RoundedCornerShape(8.dp)),
+    ) {
+        when {
+            channel == null -> Text("Preview", color = QuietText, style = MaterialTheme.typography.labelMedium)
+            channel.stream != null -> {
+                val player = remember {
+                    androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply { volume = 0.35f; playWhenReady = true }
+                }
+                androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.release() } }
+                androidx.compose.runtime.LaunchedEffect(channel.id) {
+                    player.setMediaItem(androidx.media3.common.MediaItem.fromUri(channel.stream))
+                    player.prepare()
+                }
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx -> androidx.media3.ui.PlayerView(ctx).apply { useController = false; this.player = player } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            else -> {
+                val tv = remember { android.media.tv.TvView(context) }
+                androidx.compose.runtime.DisposableEffect(Unit) { onDispose { runCatching { tv.reset() } } }
+                androidx.compose.runtime.LaunchedEffect(channel.id) {
+                    runCatching { tv.tune(channel.inputId, android.media.tv.TvContract.buildChannelUri(channel.id)) }
+                }
+                androidx.compose.ui.viewinterop.AndroidView(factory = { tv }, modifier = Modifier.fillMaxSize())
+            }
+        }
+        if (channel != null) {
+            Text(
+                "${channel.number}  ${channel.name}",
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0xAA000000)).padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+    }
 }
