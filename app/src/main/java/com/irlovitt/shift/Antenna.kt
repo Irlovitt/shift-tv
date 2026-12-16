@@ -36,7 +36,20 @@ object Antenna {
      * Amazon's News app registers one, so those are never treated as the antenna.
      */
     private fun builtIn(context: Context): List<TvInputInfo> =
-        inputs(context).filter { isSystem(context, it) && !it.serviceInfo.packageName.contains("news", true) }
+        inputs(context).filter {
+            val pkg = it.serviceInfo.packageName
+            isSystem(context, it) && !pkg.startsWith("com.amazon.") && !pkg.contains("news", true)
+        }.sortedBy { rank(it) }
+
+    /** Digital (ATSC/DTV) tuners first; analog last, since US broadcasts are digital. */
+    private fun rank(input: TvInputInfo): Int {
+        val id = (input.serviceInfo.packageName + input.id).lowercase()
+        return when {
+            "atsc" in id || "dtv" in id || "dvb" in id -> 0
+            "atv" in id || "analog" in id -> 2
+            else -> 1
+        }
+    }
 
     /** The remembered tuner, else the TV's hardware tuner, else its only built-in tuner. */
     private fun tuner(context: Context): TvInputInfo? {
@@ -44,6 +57,7 @@ object Antenna {
         val saved = prefs(context).getString(PREF, null)
         candidates.firstOrNull { it.id == saved }?.let { return it }
         if (saved != null) prefs(context).edit().remove(PREF).apply() // saved choice pointed at an app; forget it
+        candidates.firstOrNull { rank(it) == 0 }?.let { return it }
         candidates.filter { isHardware(it) }.singleOrNull()?.let { return it }
         return candidates.filter { it.type == TvInputInfo.TYPE_TUNER }.singleOrNull()
     }
@@ -82,8 +96,32 @@ object Antenna {
     }
 
     private fun setup(context: Context, input: TvInputInfo): Boolean {
-        val intent = runCatching { input.createSetupIntent() }.getOrNull() ?: return false
-        return start(context, intent)
+        val intent = runCatching { input.createSetupIntent() }.getOrNull()
+        // Some TV tuners ignore setup requests from apps. With one-press setup done, open the
+        // tuner's scan screen the way ADB does, which they accept.
+        if (SelfSetup.isSetUp(context)) {
+            Thread {
+                val ok = intent?.component?.let { shellStart(context, it.flattenToString()) } == true || shellStartScan(context, input.serviceInfo.packageName)
+                if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post { if (intent == null || !start(context, intent)) openSettings(context) }
+            }.start()
+            return true
+        }
+        return intent != null && start(context, intent)
+    }
+
+    private fun shellStart(context: Context, component: String): Boolean {
+        val out = SelfSetup.shell(context, "am start -n $component")?.firstOrNull() ?: return false
+        return !out.contains("Error", true) && !out.contains("Exception", true)
+    }
+
+    /** Finds a scan or setup screen in the tuner's package and opens it. */
+    private fun shellStartScan(context: Context, pkg: String): Boolean {
+        val dump = SelfSetup.shell(context, "dumpsys package $pkg")?.firstOrNull() ?: return false
+        val activities = Regex(Regex.escape(pkg) + "/([\\w.$]+)").findAll(dump).map { it.groupValues[1] }.distinct().toList()
+        val keys = listOf("channelscan", "scan", "tuning", "setup", "wizard", "search")
+        val best = activities.sortedBy { a -> keys.indexOfFirst { a.lowercase().contains(it) }.let { if (it < 0) 99 else it } }
+            .filter { a -> keys.any { a.lowercase().contains(it) } }
+        return best.any { shellStart(context, "$pkg/$it") }
     }
 
     private fun openSettings(context: Context) {
