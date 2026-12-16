@@ -76,6 +76,7 @@ fun LiveTvTab(refreshKey: Int) {
         }
     }
     var filter by remember { mutableStateOf<String?>(null) }
+    var listedOnly by remember { mutableStateOf(prefs.getBoolean("livetv_listed_only", false)) }
     var focusedChannel by remember { mutableStateOf<TvChannel?>(null) }
     var preview by remember { mutableStateOf<TvChannel?>(null) }
     // Start the preview once the highlight rests on a channel, not while scrolling past.
@@ -97,6 +98,7 @@ fun LiveTvTab(refreshKey: Int) {
         val sources = data?.first?.map { it.source }?.distinct().orEmpty()
         if (sources.size > 1) {
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip(if (listedOnly) "With listings only" else "All channels", listedOnly) { listedOnly = !listedOnly; prefs.edit().putBoolean("livetv_listed_only", listedOnly).apply() } }
                 item { FilterChip("All", filter == null) { filter = null } }
                 items(sources) { src -> FilterChip(src, filter == src) { filter = if (filter == src) null else src } }
             }
@@ -121,7 +123,8 @@ fun LiveTvTab(refreshKey: Int) {
             }
             else -> {
                 val (allChannels, programs) = d
-                val channels = if (filter == null) allChannels else allChannels.filter { it.source == filter }
+                val channels = (if (filter == null) allChannels else allChannels.filter { it.source == filter })
+                    .filter { !listedOnly || programs[it.id].orEmpty().isNotEmpty() }
                 val bySource = channels.groupBy { if (it.group != null) "${it.source}  \u00b7  ${it.group}" else it.source }
                 Text(
                     "${channels.size} channels" + (filter?.let { " from $it" } ?: "") + if (programs.isEmpty()) " · no listings yet (they fill in after a scan or once the app updates its guide)" else "",
@@ -198,7 +201,7 @@ private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onFocused:
             }
             Text(channel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(220.dp))
             Column(Modifier.weight(1f)) {
-                Text(current?.title ?: "No listing", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(current?.title ?: channel.group?.let { "Live \u00b7 $it" } ?: "Live", color = if (current == null) QuietText else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 current?.let {
                     val left = ((it.end - now) / 60_000).coerceAtLeast(1)
                     Text("$left min left", color = QuietText, style = MaterialTheme.typography.labelMedium)
@@ -369,8 +372,19 @@ private fun PreviewWindow(channel: TvChannel?) {
         when {
             channel == null -> Text("Preview", color = QuietText, style = MaterialTheme.typography.labelMedium)
             channel.stream != null -> {
+                var failed by remember(channel.id) { mutableStateOf(false) }
                 val player = remember {
                     androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply { volume = 0.35f; playWhenReady = true }
+                }
+                androidx.compose.runtime.DisposableEffect(channel.id) {
+                    val l = object : androidx.media3.common.Player.Listener {
+                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                            failed = true
+                            channel.stream?.let { FreeTv.markDead(context, it) }
+                        }
+                    }
+                    player.addListener(l)
+                    onDispose { player.removeListener(l) }
                 }
                 androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.release() } }
                 androidx.compose.runtime.LaunchedEffect(channel.id) {
@@ -381,6 +395,7 @@ private fun PreviewWindow(channel: TvChannel?) {
                     factory = { ctx -> androidx.media3.ui.PlayerView(ctx).apply { useController = false; this.player = player } },
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (failed) Text("Not available right now", color = QuietText, style = MaterialTheme.typography.labelMedium)
             }
             else -> {
                 val tv = remember { android.media.tv.TvView(context) }

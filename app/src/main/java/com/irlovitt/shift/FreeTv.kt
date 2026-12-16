@@ -129,7 +129,8 @@ object FreeTv {
                     ?.groupValues?.get(2)?.split(',')?.firstOrNull()?.trim()?.takeIf { it.startsWith("http") }
                     ?.let { cacheFile(context, "${src.id}.tvgurl").writeText(it) }
             }
-            parseM3u(text, src)
+            val dead = deadStreams(context)
+            parseM3u(text, src).filter { !isDead(dead, it.stream) }
         }
     }
 
@@ -179,14 +180,21 @@ object FreeTv {
             val src = base.copy(guides = (base.guides + listOfNotNull(fromPlaylist)).distinct())
             if (src.guides.isEmpty()) return@forEach
             val byEpg = list.filter { it.epgId != null }.groupBy { it.epgId!! }
-            if (byEpg.isEmpty()) return@forEach
-            val parsed = cacheFile(context, "${src.id}.guide.json")
+            val byName = list.groupBy { norm(it.tv.name) }
+            val parsed = cacheFile(context, "${src.id}.guide2.json")
             val json = if (parsed.exists() && now - parsed.lastModified() < 3 * 3_600_000L) runCatching { JSONObject(parsed.readText()) }.getOrNull() else null
             val data = json ?: run {
                 val file = fetch(context, "${src.id}.xml", src.guides, 3 * 3_600_000L) ?: return@forEach
-                parseXmltv(file, byEpg.keys, now - 3_600_000L, now + 8 * 3_600_000L).also { parsed.writeText(it.toString()) }
+                parseXmltv(file, byEpg.keys, byName.keys, now - 3_600_000L, now + 8 * 3_600_000L).also { parsed.writeText(it.toString()) }
             }
-            byEpg.forEach { (epgId, chans) ->
+            val names = data.optJSONObject("_names")
+            // Match by ID first; channels whose ID isn't in the guide are matched by name.
+            val matched = HashMap<String, MutableList<Channel>>()
+            list.forEach { ch ->
+                val id = ch.epgId?.takeIf { data.has(it) } ?: names?.optString(norm(ch.tv.name))?.ifBlank { null } ?: return@forEach
+                matched.getOrPut(id) { mutableListOf() } += ch
+            }
+            matched.forEach { (epgId, chans) ->
                 val arr = data.optJSONArray(epgId) ?: return@forEach
                 val progs = (0 until arr.length()).map { arr.getJSONObject(it) }
                     .map { TvProgram(0, it.getString("t"), it.getLong("s"), it.getLong("e"), it.optString("d").ifBlank { null }) }
@@ -198,8 +206,13 @@ object FreeTv {
     }
 
     /** Streams through an XMLTV file keeping only wanted channels and a time window. */
-    private fun parseXmltv(file: File, wanted: Set<String>, from: Long, to: Long): JSONObject {
+    private fun norm(s: String) = s.lowercase().replace(Regex("\\b(hd|tv|channel)\\b"), "").replace(Regex("[^a-z0-9]"), "")
+
+    private fun parseXmltv(file: File, wantedIds: Set<String>, wantedNames: Set<String>, from: Long, to: Long): JSONObject {
         val result = JSONObject()
+        val names = JSONObject()
+        val wanted = wantedIds.toMutableSet()
+        var channelId: String? = null
         file.inputStream().buffered().use { input ->
             val p = Xml.newPullParser()
             p.setInput(input, null)
@@ -212,6 +225,11 @@ object FreeTv {
             while (p.next() != XmlPullParser.END_DOCUMENT) {
                 when (p.eventType) {
                     XmlPullParser.START_TAG -> when (p.name) {
+                        "channel" -> channelId = p.getAttributeValue(null, "id")
+                        "display-name" -> channelId?.let { id ->
+                            val n = norm(p.nextText())
+                            if (n in wantedNames && !names.has(n)) { names.put(n, id); wanted += id }
+                        }
                         "programme" -> {
                             channel = p.getAttributeValue(null, "channel")
                             start = parseTime(p.getAttributeValue(null, "start")) ?: 0
@@ -222,15 +240,35 @@ object FreeTv {
                         "title" -> if (keep && title == null) title = p.nextText()
                         "desc" -> if (keep && desc == null) desc = p.nextText()
                     }
-                    XmlPullParser.END_TAG -> if (p.name == "programme" && keep && channel != null) {
+                    XmlPullParser.END_TAG -> if (p.name == "channel") channelId = null else if (p.name == "programme" && keep && channel != null) {
                         val arr = result.optJSONArray(channel) ?: JSONArray().also { result.put(channel, it) }
                         arr.put(JSONObject().put("t", title.orEmpty()).put("s", start).put("e", stop).put("d", desc.orEmpty()))
                     }
                 }
             }
         }
+        result.put("_names", names)
         return result
     }
+
+    // Channels that failed to play recently are hidden for a day.
+    private fun deadKey(stream: String) = stream.hashCode().toString()
+
+    fun markDead(context: Context, stream: String) {
+        val p = prefs(context)
+        val set = (p.getStringSet("free_tv_dead", emptySet()) ?: emptySet()).toMutableSet()
+        set.removeAll { it.startsWith(deadKey(stream) + "@") }
+        set += deadKey(stream) + "@" + System.currentTimeMillis()
+        p.edit().putStringSet("free_tv_dead", set).apply()
+    }
+
+    fun deadStreams(context: Context): Set<String> {
+        val cutoff = System.currentTimeMillis() - 86_400_000L
+        return (prefs(context).getStringSet("free_tv_dead", emptySet()) ?: emptySet())
+            .filter { (it.substringAfter('@').toLongOrNull() ?: 0) > cutoff }.map { it.substringBefore('@') }.toSet()
+    }
+
+    fun isDead(dead: Set<String>, stream: String) = deadKey(stream) in dead
 
     fun logo(context: Context, url: String): ImageBitmap? {
         val file = cacheFile(context, "logo_" + url.hashCode() + ".img")
