@@ -12,6 +12,10 @@ use std::{
 
 use crate::{Act, Row};
 
+fn row(title: impl Into<String>, kind: i32, divider: bool, tiles: Vec<(String, String, Act)>) -> Row {
+    Row { title: title.into(), kind, divider, tiles }
+}
+
 pub const VIDEO: &[&str] = &["mkv", "mp4", "avi", "mov", "m4v", "webm", "ts", "wmv"];
 pub const AUDIO: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav"];
 
@@ -121,10 +125,7 @@ pub fn home_rows() -> Vec<Row> {
     let mut rows = Vec::new();
     let run = running();
     if !run.is_empty() {
-        rows.push(Row {
-            title: "Running".into(),
-            tiles: run.into_iter().map(|(id, t)| (t, "Press OK to go back to it".into(), Act::Window(id))).collect(),
-        });
+        rows.push(row("Running", 0, false, run.into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect()));
     }
     let all = apps();
     let pick = |f: &dyn Fn(&App) -> bool| all.iter().filter(|a| f(a)).collect::<Vec<_>>();
@@ -134,11 +135,11 @@ pub fn home_rows() -> Vec<Row> {
         ("Play", pick(&|a| a.categories.contains("Game"))),
     ] {
         if !list.is_empty() {
-            rows.push(Row { title: title.into(), tiles: app_tiles(&list) });
+            rows.push(row(title, 0, false, app_tiles(&list)));
         }
     }
     if rows.is_empty() {
-        rows.push(Row { title: "Apps".into(), tiles: app_tiles(&all.iter().collect::<Vec<_>>()) });
+        rows.push(row("Your apps", 0, false, app_tiles(&all.iter().collect::<Vec<_>>())));
     }
     rows
 }
@@ -146,7 +147,7 @@ pub fn home_rows() -> Vec<Row> {
 pub fn app_rows() -> Vec<Row> {
     let all = apps();
     let refs: Vec<&App> = all.iter().collect();
-    refs.chunks(12).enumerate().map(|(i, c)| Row { title: if i == 0 { "All apps".into() } else { String::new() }, tiles: app_tiles(c) }).collect()
+    refs.chunks(8).enumerate().map(|(i, c)| row(if i == 0 { "All apps" } else { "" }, 0, false, app_tiles(c))).collect()
 }
 
 /// "The.Matrix.1999.1080p.BluRay" → "The Matrix (1999)".
@@ -173,7 +174,41 @@ fn tidy(name: &str) -> String {
     }
 }
 
-pub fn media_rows(folder: &str, ext: &[&str]) -> Vec<Row> {
+/// "The.Matrix.1999.1080p.BluRay" → ("The Matrix", "1999").
+fn movie_name(stem: &str) -> (String, String) {
+    let t = tidy(stem);
+    match t.rsplit_once(" (") {
+        Some((n, y)) if y.ends_with(')') => (n.to_string(), y.trim_end_matches(')').to_string()),
+        _ => (t, String::new()),
+    }
+}
+
+/// "The.Office.S02E05.Halloween" → ("The Office", 2, 5, "Halloween").
+fn episode(stem: &str) -> Option<(String, u32, u32, String)> {
+    let lower = stem.to_lowercase();
+    let b = lower.as_bytes();
+    for i in 0..b.len() {
+        if b[i] != b's' || (i > 0 && b[i - 1].is_ascii_alphanumeric()) {
+            continue;
+        }
+        let mut j = i + 1;
+        let s0 = j;
+        while j < b.len() && b[j].is_ascii_digit() { j += 1; }
+        if j == s0 || j - s0 > 2 || j >= b.len() || b[j] != b'e' { continue; }
+        let season: u32 = lower[s0..j].parse().ok()?;
+        let e0 = j + 1;
+        let mut k = e0;
+        while k < b.len() && b[k].is_ascii_digit() { k += 1; }
+        if k == e0 { continue; }
+        let ep: u32 = lower[e0..k].parse().ok()?;
+        let show = tidy(stem[..i].trim_end_matches(|c: char| c == '.' || c == '_' || c == '-' || c == ' '));
+        let title = tidy(stem[k..].trim_start_matches(|c: char| c == '.' || c == '_' || c == '-' || c == ' '));
+        return Some((show, season, ep, title));
+    }
+    None
+}
+
+fn media_files(folder: &str, ext: &[&str]) -> Vec<PathBuf> {
     let user = std::env::var("USER").unwrap_or_default();
     let mut roots = vec![PathBuf::from(home()).join(folder)];
     for m in [format!("/media/{user}"), format!("/run/media/{user}"), "/mnt".to_string()] {
@@ -204,44 +239,93 @@ pub fn media_rows(folder: &str, ext: &[&str]) -> Vec<Row> {
     for r in roots {
         walk(&r, 0, ext, &mut files);
     }
-    if files.is_empty() {
-        return vec![Row {
-            title: format!("Nothing here yet. Put files in your {folder} folder or on a USB drive."),
-            tiles: vec![],
-        }];
-    }
+    files.dedup();
+    files
+}
+
+fn stem(p: &Path) -> String {
+    p.file_stem().unwrap_or_default().to_string_lossy().to_string()
+}
+
+/// Movies: video files that aren't TV episodes, as posters by folder.
+pub fn movie_rows() -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
-    for f in files {
+    for f in media_files("Videos", VIDEO).into_iter().filter(|f| episode(&stem(f)).is_none()) {
         let dir = f.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        let stem = f.file_stem().unwrap_or_default().to_string_lossy().to_string();
-        let tile = (tidy(&stem), String::new(), Act::Play(f.to_string_lossy().to_string()));
+        let (name, year) = movie_name(&stem(&f));
+        let tile = (name, year, Act::Play(f.to_string_lossy().to_string()));
         match rows.iter_mut().find(|r| r.title == dir) {
             Some(r) => r.tiles.push(tile),
-            None => rows.push(Row { title: dir, tiles: vec![tile] }),
+            None => rows.push(row(dir, 1, true, vec![tile])),
+        }
+    }
+    for r in &mut rows {
+        r.title = format!("{} \u{00b7} {}", r.title, r.tiles.len());
+    }
+    rows
+}
+
+/// Shows: episode files grouped by show, in season and episode order.
+pub fn show_rows() -> Vec<Row> {
+    let mut shows: Vec<(String, Vec<(u32, u32, String, PathBuf)>)> = Vec::new();
+    for f in media_files("Videos", VIDEO) {
+        let Some((show, s, e, title)) = episode(&stem(&f)) else { continue };
+        let key = show.to_lowercase();
+        match shows.iter_mut().find(|(n, _)| n.to_lowercase() == key) {
+            Some((_, v)) => v.push((s, e, title, f)),
+            None => shows.push((show, vec![(s, e, title, f)])),
+        }
+    }
+    shows.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    shows
+        .into_iter()
+        .map(|(name, mut eps)| {
+            eps.sort_by_key(|(s, e, _, _)| (*s, *e));
+            let n = eps.len();
+            let tiles = eps
+                .into_iter()
+                .map(|(s, e, t, f)| (format!("S{s} E{e}"), t, Act::Play(f.to_string_lossy().to_string())))
+                .collect();
+            row(format!("{name} \u{00b7} {n} episodes"), 1, true, tiles)
+        })
+        .collect()
+}
+
+/// Music: songs by folder (album).
+pub fn music_rows() -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for f in media_files("Music", AUDIO) {
+        let dir = f.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let tile = (stem(&f), String::new(), Act::Play(f.to_string_lossy().to_string()));
+        match rows.iter_mut().find(|r| r.title == dir) {
+            Some(r) => r.tiles.push(tile),
+            None => rows.push(row(dir, 0, true, vec![tile])),
         }
     }
     rows
 }
 
-pub fn settings_rows() -> Vec<Row> {
-    vec![
-        Row {
-            title: "Sound".into(),
-            tiles: vec![
-                ("Volume down".into(), String::new(), Act::Run("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")),
-                ("Mute".into(), String::new(), Act::Run("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")),
-                ("Volume up".into(), String::new(), Act::Run("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+")),
-            ],
-        },
-        Row {
-            title: "Power".into(),
-            tiles: vec![
-                ("Sleep".into(), String::new(), Act::Run("systemctl suspend")),
-                ("Restart".into(), String::new(), Act::Run("systemctl reboot")),
-                ("Turn off".into(), String::new(), Act::Run("systemctl poweroff")),
-            ],
-        },
-    ]
+pub fn games_rows() -> Vec<Row> {
+    let all = apps();
+    let games: Vec<&App> = all.iter().filter(|a| a.categories.contains("Game")).collect();
+    if games.is_empty() { vec![] } else { vec![row("Games and launchers", 0, false, app_tiles(&games))] }
+}
+
+/// Quick settings, as (section, label, command).
+pub const PANEL: &[(&str, &str, &str)] = &[
+    ("Volume", "Volume up", "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"),
+    ("", "Volume down", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),
+    ("", "Mute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
+    ("Power", "Sleep", "systemctl suspend"),
+    ("", "Restart", "systemctl reboot"),
+    ("", "Turn off", "systemctl poweroff"),
+    ("", "Close", ""),
+];
+
+/// The time, like "9:41 PM".
+pub fn clock() -> String {
+    let out = Command::new("date").arg("+%-I:%M %p").output().ok();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
 /// Does what a tile says. Apps and players open full screen in front of Shift.
@@ -257,9 +341,6 @@ pub fn act(a: &Act) {
         }
         Act::Play(path) => {
             let _ = Command::new("mpv").args(["--fs", "--save-position-on-quit", "--hwdec=auto-safe", "--force-window=yes"]).arg(path).spawn();
-        }
-        Act::Run(cmd) => {
-            let _ = Command::new("sh").arg("-c").arg(cmd).spawn();
         }
     }
 }

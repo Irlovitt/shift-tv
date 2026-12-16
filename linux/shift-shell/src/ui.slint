@@ -1,98 +1,200 @@
-// Shift's 10-foot interface. One focus scope reads the remote/keyboard; Rust moves the highlight.
+// Shift's interface, matching Shift on Fire TV: same top bar, rows, tiles, highlight and Quick settings.
+// Sizes are Fire TV's dp values; shift-display sets the scale so 1080p looks the same as on a TV.
 
 export struct Tile { label: string, sub: string }
-export struct TileRow { title: string, tiles: [Tile] }
+// kind 0: app tile (16:9, name below). kind 1: poster (2:3, title and detail below). kind 2: text only.
+export struct TileRow { title: string, kind: int, divider: bool, y: length, tiles: [Tile] }
+export struct PanelItem { section: string, label: string }
 
-component TileView inherits Rectangle {
+global Theme {
+    out property <color> background: #101418;
+    out property <color> tile: #1e252d;
+    out property <color> panel: #1b222a;
+    out property <color> quiet: #b8c2cc;
+    out property <color> accent: #4f8cff;
+}
+
+// The highlight used everywhere: white ring, soft blue glow, 5% growth.
+component Highlight inherits Rectangle {
+    in property <bool> on;
+    in property <length> radius: 12px;
+    border-radius: radius;
+    border-width: on ? 3px : 0px;
+    border-color: white;
+    drop-shadow-blur: on ? 12px : 0px;
+    drop-shadow-color: on ? #4f8cffb3 : transparent;
+}
+
+component AppTile inherits Rectangle {
     in property <Tile> tile;
     in property <bool> selected;
-    width: 300px; height: 168px;
-    border-radius: 10px;
-    background: selected ? #2b3a4e : #1b222a;
-    border-width: selected ? 4px : 0px;
-    border-color: white;
-    drop-shadow-blur: selected ? 24px : 0px;
-    drop-shadow-color: #4f8cff99;
-    animate background, border-width, drop-shadow-blur { duration: 120ms; }
-    VerticalLayout {
-        padding: 20px; spacing: 4px; alignment: end;
-        Text { text: tile.label; color: white; font-size: 24px; overflow: elide; }
-        if tile.sub != "": Text { text: tile.sub; color: #9aa6b2; font-size: 16px; overflow: elide; }
+    width: 200px; height: 112.5px + 8px + 20px;
+    Rectangle {
+        width: 200px; height: 112.5px; x: 0; y: 0;
+        transform-scale: selected ? 1.05 : 1.0;
+        animate transform-scale { duration: 120ms; }
+        Highlight { on: selected; background: Theme.tile; radius: 12px;
+            Text { text: tile.label; color: white; font-size: 16px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 24px; }
+        }
     }
+    Text { x: 4px; y: 112.5px + 8px; width: 196px; text: tile.label; color: Theme.quiet; font-size: 14px; overflow: elide; }
+}
+
+component PosterTile inherits Rectangle {
+    in property <Tile> tile;
+    in property <bool> selected;
+    width: 130px; height: 195px + 6px + 34px;
+    Rectangle {
+        width: 130px; height: 195px; x: 0; y: 0;
+        transform-scale: selected ? 1.05 : 1.0;
+        animate transform-scale { duration: 120ms; }
+        Highlight { on: selected; background: Theme.panel; radius: 8px;
+            Text { text: tile.label; color: white; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 20px; }
+        }
+    }
+    Text { x: 0; y: 195px + 6px; width: 130px; text: tile.label; color: white; font-size: 12px; overflow: elide; }
+    Text { x: 0; y: 195px + 22px; width: 130px; text: tile.sub; color: Theme.quiet; font-size: 11px; overflow: elide; }
+}
+
+// Pill button in Quick settings, like Fire TV's buttons: dark when idle, white when highlighted.
+component PillButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    height: 44px;
+    border-radius: 22px;
+    background: selected ? #e6e1e5 : #2b2f36;
+    border-width: selected ? 3px : 0px;
+    border-color: Theme.accent;
+    drop-shadow-blur: selected ? 12px : 0px;
+    drop-shadow-color: #4f8cffb3;
+    Text { text: label; color: selected ? #1c1b1f : white; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component Circle inherits Rectangle {
+    in property <bool> selected;
+    width: 40px; height: 40px;
+    border-radius: 20px;
+    transform-scale: selected ? 1.12 : 1.0;
+    animate transform-scale { duration: 120ms; }
+    border-width: selected ? 3px : 0px;
+    border-color: white;
+    drop-shadow-blur: selected ? 12px : 0px;
+    drop-shadow-color: #4f8cffb3;
 }
 
 export component Shell inherits Window {
     title: "Shift";
     no-frame: true;
-    background: #101418;
+    background: Theme.background;
+
     in property <[string]> tabs;
     in-out property <int> tab: 0;
     in property <[TileRow]> rows;
-    // -1 is the tab bar; 0.. are rows.
-    in-out property <int> sel-row: -1;
-    in-out property <int> sel-col: 0;
-    in property <string> status;
-    callback moved(int, int);
-    callback chosen();
-    callback back();
+    in property <string> message;
+    // Where the highlight is: the top bar (top-index >= 0: 0 profile, 1.. tabs, then gear), a row, or the panel.
+    in property <int> top-index: 1;
+    in property <int> sel-row: -1;
+    in property <int> sel-col: 0;
+    in property <length> scroll;
+    in property <string> clock;
+    in property <string> avatar;
+    in property <bool> panel-open;
+    in property <[PanelItem]> panel-items;
+    in property <int> panel-index;
+    callback key(string);
 
-    property <length> row-h: 168px + 70px;
-    // The remote's keys always go to Shift's key handler.
     forward-focus: keys;
-
     keys := FocusScope {
         key-pressed(e) => {
-            if (e.text == Key.LeftArrow) { moved(-1, 0); return accept; }
-            if (e.text == Key.RightArrow) { moved(1, 0); return accept; }
-            if (e.text == Key.UpArrow) { moved(0, -1); return accept; }
-            if (e.text == Key.DownArrow) { moved(0, 1); return accept; }
-            if (e.text == Key.Return || e.text == " ") { chosen(); return accept; }
-            if (e.text == Key.Escape || e.text == Key.Backspace) { back(); return accept; }
+            if (e.text == Key.LeftArrow) { key("left"); return accept; }
+            if (e.text == Key.RightArrow) { key("right"); return accept; }
+            if (e.text == Key.UpArrow) { key("up"); return accept; }
+            if (e.text == Key.DownArrow) { key("down"); return accept; }
+            if (e.text == Key.Return || e.text == " ") { key("ok"); return accept; }
+            if (e.text == Key.Escape || e.text == Key.Backspace) { key("back"); return accept; }
             reject
         }
 
-        VerticalLayout {
-            padding-left: 72px; padding-right: 72px; padding-top: 32px; padding-bottom: 24px;
-            spacing: 18px;
+        // Fire TV's layout: 48dp sides, 24dp top and bottom.
+        Rectangle {
+            x: 48px; y: 24px; width: parent.width - 96px; height: parent.height - 48px;
+
+            // Top bar: profile, tabs, gear, clock.
             HorizontalLayout {
-                spacing: 12px; alignment: start; height: 56px;
-                Text { text: "Shift"; color: white; font-size: 40px; font-weight: 700; vertical-alignment: center; }
-                Rectangle { width: 24px; }
-                for t[i] in tabs: Rectangle {
-                    width: label.preferred-width + 40px; height: 48px;
-                    border-radius: 24px;
-                    background: (i == tab && sel-row == -1) ? white : (i == tab ? #2b3a4e : transparent);
-                    label := Text {
-                        text: t; font-size: 20px; vertical-alignment: center;
-                        color: (i == tab && sel-row == -1) ? #101418 : (i == tab ? white : #9aa6b2);
+                y: 0; height: 48px; spacing: 0px; alignment: start;
+                Rectangle { width: 48px;
+                    Circle { selected: top-index == 0; background: Theme.accent;
+                        Text { text: avatar; color: white; font-size: 17px; font-weight: 600; }
                     }
                 }
+                Rectangle { width: 16px; }
+                for t[i] in tabs: Rectangle {
+                    width: label.preferred-width + 28px + 8px;
+                    Rectangle {
+                        width: parent.width - 8px; height: 36px;
+                        border-radius: 18px;
+                        background: (top-index == i + 1) ? #e6e1e5 : (i == tab ? #39404a : transparent);
+                        animate background { duration: 120ms; }
+                        label := Text {
+                            text: t; font-size: 16px;
+                            color: (top-index == i + 1) ? #1c1b1f : (i == tab ? white : Theme.quiet);
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle { width: 52px;
+                    Circle { selected: top-index == tabs.length + 1; background: Theme.tile;
+                        Text { text: "⚙"; color: white; font-size: 22px; }
+                    }
+                }
+                Rectangle { width: 16px; }
+                Text { text: clock; color: white; font-size: 22px; vertical-alignment: center; }
             }
+
+            // Content below the top bar; rows snap so the chosen one is at the top.
             Rectangle {
+                x: 0; y: 48px + 24px; width: parent.width; height: parent.height - 48px - 24px;
                 clip: true;
-                // Rows scroll so the highlighted one stays near the top.
+                if message != "": Text { x: 0; y: 0; width: parent.width; text: message; color: Theme.quiet; font-size: 16px; wrap: word-wrap; }
                 Rectangle {
-                    y: sel-row > 0 ? -(sel-row - 0) * row-h + 0px : 0px;
+                    x: 0; y: -scroll; width: parent.width; height: 100000px;
                     animate y { duration: 160ms; easing: ease-out; }
                     for r[ri] in rows: Rectangle {
-                        y: ri * row-h;
-                        height: row-h;
-                        Text { x: 0; y: 0; text: r.title; color: white; font-size: 22px; font-weight: 600; horizontal-alignment: left; }
+                        x: 0; y: r.y; width: parent.width; height: 320px;
+                        if r.divider: Rectangle { x: 0; y: 4px; width: parent.width; height: 1px; background: #ffffff33; }
+                        Text { x: 0; y: r.divider ? 11px : 0px; text: r.title; color: white; font-size: r.divider ? 16px : 22px; font-weight: r.divider ? 500 : 400; horizontal-alignment: left; }
                         Rectangle {
-                            y: 40px; height: 168px + 16px;
-                            // Each row slides sideways to keep its highlighted tile in view.
-                            x: (ri == sel-row && sel-col > 3) ? -(sel-col - 3) * 328px : 0px;
+                            property <length> pitch: r.kind == 1 ? 146px : 216px;
+                            property <length> tile-w: r.kind == 1 ? 130px : 200px;
+                            y: (r.divider ? 11px : 0px) + 30px + 14px;
+                            height: r.kind == 1 ? 235px : 140.5px;
+                            // Slides sideways to keep the highlighted tile on screen.
+                            x: 14px + ((ri == sel-row) ? min(0px, parent.width - 14px - 40px - sel-col * pitch - tile-w) : 0px);
                             animate x { duration: 160ms; easing: ease-out; }
-                            for t[ti] in r.tiles: TileView {
-                                x: 8px + ti * 328px; y: 8px;
-                                tile: t;
-                                selected: ri == sel-row && ti == sel-col;
+                            for t[ti] in r.tiles: Rectangle {
+                                x: ti * pitch; y: 0; width: tile-w; height: r.kind == 1 ? 235px : 140.5px;
+                                if r.kind == 1: PosterTile { tile: t; selected: ri == sel-row && ti == sel-col; }
+                                if r.kind != 1: AppTile { tile: t; selected: ri == sel-row && ti == sel-col; }
                             }
                         }
                     }
                 }
             }
-            Text { text: status; color: #9aa6b2; font-size: 18px; }
+        }
+
+        // Quick settings: a 420dp panel from the right over a dimmed screen, like on Fire TV.
+        if panel-open: Rectangle {
+            background: #00000099;
+            Rectangle {
+                x: parent.width - 420px; width: 420px; height: parent.height;
+                background: Theme.panel;
+                Text { x: 28px; y: 28px; text: "Quick settings"; color: white; font-size: 24px; }
+                for it[i] in panel-items: Rectangle {
+                    x: 28px; y: 80px + i * 62px; width: 364px; height: 56px;
+                    if it.section != "": Text { x: 0; y: -4px; text: it.section; color: Theme.quiet; font-size: 12px; horizontal-alignment: left; }
+                    PillButton { y: 12px; width: 364px; label: it.label; selected: i == panel-index; }
+                }
+            }
         }
     }
 }

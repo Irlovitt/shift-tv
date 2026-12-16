@@ -242,7 +242,13 @@ impl Smallvil {
         }
         let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("shift-shell"))).filter(|p| p.exists());
         let cmd = beside.map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "shift-shell".to_string());
-        match std::process::Command::new(&cmd).env("SLINT_BACKEND", "winit-software").spawn() {
+        // Same proportions as Shift on a 1080p Fire TV, whose screen is 540dp tall.
+        let scale = (self.screen_size().h as f64 / 540.0).max(1.0);
+        match std::process::Command::new(&cmd)
+            .env("SLINT_BACKEND", "winit-software")
+            .env("SLINT_SCALE_FACTOR", format!("{scale:.3}"))
+            .spawn()
+        {
             Ok(child) => {
                 self.shell_pid = Some(child.id());
                 true
