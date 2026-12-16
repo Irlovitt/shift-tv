@@ -108,6 +108,11 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Shift.Game" />
         <activity
+            android:name=".RadioPlayerActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Shift.Game" />
+        <activity
             android:name=".PauseMenuActivity"
             android:exported="false"
             android:screenOrientation="landscape"

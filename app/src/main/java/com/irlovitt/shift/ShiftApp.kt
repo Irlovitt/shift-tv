@@ -139,7 +139,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                     Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
                     Section.Movies -> MoviesEmpty("movies")
                     Section.Shows -> MoviesEmpty("shows")
-                    Section.Music -> MusicEmpty()
+                    Section.Music -> MusicTab(refreshKey)
                     Section.LiveTv -> LiveTvTab(refreshKey)
                     Section.Games -> GamesTab(refreshKey)
                 }
