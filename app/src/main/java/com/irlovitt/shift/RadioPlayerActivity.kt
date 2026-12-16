@@ -77,8 +77,9 @@ class RadioPlayerActivity : ComponentActivity() {
                             Text(s.source.uppercase(), color = Accent, style = MaterialTheme.typography.labelLarge)
                             Text(s.name, color = Color.White, style = MaterialTheme.typography.displaySmall)
                             Text(NowPlaying.subtitle ?: s.detail, color = Color(0xFFD5DEE8), style = MaterialTheme.typography.titleMedium)
+                            NowPlaying.status?.let { Text(it, color = Color(0xFFE5A54B), style = MaterialTheme.typography.titleSmall) }
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DialogButton(if (NowPlaying.isPlaying) "Pause" else "Play", Modifier.width(140.dp).focusRequesterIf(first, true)) { NowPlaying.toggle() }
+                                DialogButton(if (NowPlaying.isPlaying || NowPlaying.status != null) "Pause" else "Play", Modifier.width(140.dp).focusRequesterIf(first, true)) { NowPlaying.toggle() }
                                 DialogButton(if (fav) "\u2605 Favorite" else "\u2606 Favorite", Modifier.width(200.dp)) {
                                     Radio.toggleFavorite(this@RadioPlayerActivity, s); fav = !fav
                                 }

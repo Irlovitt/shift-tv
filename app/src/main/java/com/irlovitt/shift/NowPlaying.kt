@@ -27,6 +27,11 @@ object NowPlaying {
         internal set
     var isPlaying by mutableStateOf(false)
         private set
+    /** "Connecting…", or what went wrong; null while playing normally. */
+    var status by mutableStateOf<String?>(null)
+        private set
+    private var triedFallback = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     var stations: List<Station> = emptyList()
         private set
@@ -40,7 +45,20 @@ object NowPlaying {
     fun player(context: Context): ExoPlayer = player ?: musicPlayer(context.applicationContext).also { p ->
         player = p
         p.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing; if (playing) status = null }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_BUFFERING && !p.isPlaying) status = "Connecting\u2026"
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val s = stations.getOrNull(index)
+                if (kind == Kind.Radio && !triedFallback && s?.fallback != null) {
+                    triedFallback = true
+                    status = "Trying another connection\u2026"
+                    load(p, s.fallback)
+                } else {
+                    status = if (kind == Kind.Radio) "This station isn't playing right now. Press Up or Down for another." else "Couldn't play this file."
+                }
+            }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 if (kind == Kind.Tracks) {
                     index = p.currentMediaItemIndex
@@ -68,10 +86,25 @@ object NowPlaying {
         stations = row; index = at; kind = Kind.Radio
         val s = row[at]
         title = s.name; subtitle = s.detail
+        triedFallback = false
+        status = "Connecting\u2026"
         val p = player(context)
-        p.setMediaItem(MediaItem.fromUri(s.stream))
-        p.prepare(); p.playWhenReady = true
+        p.stop()
+        load(p, s.stream)
         startService(context)
+    }
+
+    /** Reads playlist files on a background thread, then plays the stream they point to. */
+    private fun load(p: ExoPlayer, url: String) {
+        val want = index
+        Thread {
+            val real = runCatching { Radio.resolve(url) }.getOrDefault(url)
+            main.post {
+                if (index != want || kind != Kind.Radio) return@post
+                p.setMediaItem(MediaItem.fromUri(real))
+                p.prepare(); p.playWhenReady = true
+            }
+        }.start()
     }
 
     fun stepStation(context: Context, delta: Int) {
@@ -96,7 +129,7 @@ object NowPlaying {
     fun stop(context: Context) {
         player?.stop()
         player?.clearMediaItems()
-        kind = null; title = ""; subtitle = null
+        kind = null; title = ""; subtitle = null; status = null
         runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
     }
 

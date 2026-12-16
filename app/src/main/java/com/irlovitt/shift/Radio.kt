@@ -16,6 +16,8 @@ data class Station(
     val logo: String?,
     val detail: String,
     val source: String,
+    /** A second address for the same station, tried if the first won't play. */
+    val fallback: String? = null,
 )
 
 /**
@@ -60,6 +62,7 @@ object Radio {
                     "https://ice1.somafm.com/$id-128-mp3",
                     c.optString("xlimage").ifBlank { c.optString("largeimage").ifBlank { null } },
                     c.optString("description"), "SomaFM",
+                    fallback = "https://ice2.somafm.com/$id-128-mp3",
                 )
             }
         }.getOrDefault(emptyList())
@@ -75,11 +78,24 @@ object Radio {
             val arr = JSONArray(text)
             (0 until arr.length()).map { arr.getJSONObject(it) }.mapNotNull { s ->
                 val url = s.optString("url_resolved").ifBlank { s.optString("url") }.ifBlank { return@mapNotNull null }
+                val alt = s.optString("url").takeIf { it.isNotBlank() && it != url }
                 val detail = listOf(s.optString("country"), s.optString("tags").split(',').take(3).joinToString(", "))
                     .filter { it.isNotBlank() }.joinToString(" · ")
-                Station("rb:" + s.optString("stationuuid"), s.optString("name").trim(), url, s.optString("favicon").ifBlank { null }, detail, "Radio")
+                Station("rb:" + s.optString("stationuuid"), s.optString("name").trim(), url, s.optString("favicon").ifBlank { null }, detail, "Radio", alt)
             }.distinctBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Some stations give a playlist file (.pls, .m3u, .asx) that names the real stream. The player
+     * can't open those, so read the first stream address out of it. Call off the main thread.
+     */
+    fun resolve(url: String): String {
+        val path = url.substringBefore('?').lowercase()
+        if (!(path.endsWith(".pls") || (path.endsWith(".m3u") && !path.endsWith(".m3u8")) || path.endsWith(".asx") || path.endsWith(".xspf"))) return url
+        val text = get(url) ?: return url
+        return Regex("(https?://[^\\s\"'<>]+)").findAll(text).map { it.value.trim() }
+            .firstOrNull { it != url } ?: url
     }
 
     // Favorites, saved on the TV.
