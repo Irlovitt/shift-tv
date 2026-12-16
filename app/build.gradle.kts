@@ -79,6 +79,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-datasource:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")
     implementation("com.hierynomus:smbj:0.15.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")

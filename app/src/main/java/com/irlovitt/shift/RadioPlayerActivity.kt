@@ -47,31 +47,18 @@ import kotlinx.coroutines.withContext
  * Up/Down to change station within the row it came from.
  */
 class RadioPlayerActivity : ComponentActivity() {
-    private lateinit var player: ExoPlayer
-    private var index by mutableIntStateOf(0)
-    private var nowPlaying by mutableStateOf<String?>(null)
-    private var problem by mutableStateOf<String?>(null)
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (lineup.isEmpty()) { finish(); return }
-        index = lineup.indexOfFirst { it.id == intent.getStringExtra(EXTRA_ID) }.coerceAtLeast(0)
-        player = freeTvPlayer(this)
-        player.addListener(object : Player.Listener {
-            override fun onMediaMetadataChanged(m: MediaMetadata) {
-                // Stations send "Artist - Title" as the stream title.
-                nowPlaying = (m.title ?: m.station)?.toString()?.takeIf { it.isNotBlank() }
-            }
-            override fun onPlayerError(error: PlaybackException) {
-                problem = "This station isn't playing right now. Press Up or Down for another."
-            }
-        })
-        play()
-
+        if (!intent.getBooleanExtra("resume", false)) {
+            val row = pendingLineup
+            val at = row.indexOfFirst { it.id == intent.getStringExtra(EXTRA_ID) }.coerceAtLeast(0)
+            if (row.isEmpty()) { finish(); return }
+            NowPlaying.playStation(this, row, at)
+        }
         setContent {
             MaterialTheme {
-                val s = lineup[index]
+                val s = NowPlaying.stations.getOrNull(NowPlaying.index) ?: run { finish(); return@MaterialTheme }
                 var fav by remember(s.id) { mutableStateOf(Radio.isFavorite(this, s.id)) }
                 val logo by produceState<ImageBitmap?>(null, s.id) {
                     value = withContext(Dispatchers.IO) { s.logo?.let { FreeTv.logo(this@RadioPlayerActivity, it) } }
@@ -84,20 +71,20 @@ class RadioPlayerActivity : ComponentActivity() {
                     Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(260.dp).background(Color(0x33000000), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                             logo?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(20.dp)) }
-                                ?: Text("♫", style = MaterialTheme.typography.displayLarge, color = Accent)
+                                ?: Text("\u266B", style = MaterialTheme.typography.displayLarge, color = Accent)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.width(520.dp)) {
                             Text(s.source.uppercase(), color = Accent, style = MaterialTheme.typography.labelLarge)
                             Text(s.name, color = Color.White, style = MaterialTheme.typography.displaySmall)
-                            Text(nowPlaying ?: s.detail, color = Color(0xFFD5DEE8), style = MaterialTheme.typography.titleMedium)
-                            problem?.let { Text(it, color = Color(0xFFE5A54B)) }
+                            Text(NowPlaying.subtitle ?: s.detail, color = Color(0xFFD5DEE8), style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                DialogButton(if (fav) "★ Favorite" else "☆ Add to favorites", Modifier.width(240.dp).focusRequesterIf(first, true)) {
+                                DialogButton(if (NowPlaying.isPlaying) "Pause" else "Play", Modifier.width(140.dp).focusRequesterIf(first, true)) { NowPlaying.toggle() }
+                                DialogButton(if (fav) "\u2605 Favorite" else "\u2606 Favorite", Modifier.width(200.dp)) {
                                     Radio.toggleFavorite(this@RadioPlayerActivity, s); fav = !fav
                                 }
-                                DialogButton("Stop", Modifier.width(140.dp)) { finish() }
+                                DialogButton("Stop", Modifier.width(120.dp)) { NowPlaying.stop(this@RadioPlayerActivity); finish() }
                             }
-                            Text("Up / Down: next station  ·  Back: stop", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                            Text("Up / Down: next station  \u00b7  Back: keep listening in Shift", color = QuietText, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -106,34 +93,21 @@ class RadioPlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun play() {
-        problem = null
-        nowPlaying = null
-        player.setMediaItem(androidx.media3.common.MediaItem.fromUri(lineup[index].stream))
-        player.prepare()
-        player.playWhenReady = true
-    }
-
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { index = (index + 1) % lineup.size; play(); return true }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { index = (index - 1 + lineup.size) % lineup.size; play(); return true }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { player.playWhenReady = !player.playWhenReady; return true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { NowPlaying.stepStation(this, 1); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { NowPlaying.stepStation(this, -1); return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { NowPlaying.toggle(); return true }
         }
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        if (::player.isInitialized) player.release()
-    }
-
     companion object {
         private const val EXTRA_ID = "id"
-        var lineup: List<Station> = emptyList()
+        private var pendingLineup: List<Station> = emptyList()
 
         fun start(context: Context, row: List<Station>, station: Station) {
-            lineup = row
+            pendingLineup = row
             context.startActivity(Intent(context, RadioPlayerActivity::class.java).putExtra(EXTRA_ID, station.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }

@@ -34,6 +34,7 @@ class LiveTvActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NowPlaying.pauseForVideo()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         tv = TvView(this)
         banner = TextView(this).apply {

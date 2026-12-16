@@ -181,7 +181,10 @@ object MusicFiles {
 /** A player that reads smb:// songs from shares and everything else as usual. */
 @androidx.annotation.OptIn(UnstableApi::class)
 fun musicPlayer(context: Context): androidx.media3.exoplayer.ExoPlayer {
-    val normal = androidx.media3.datasource.DefaultDataSource.Factory(context)
+    val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+        .setAllowCrossProtocolRedirects(true)
+        .setUserAgent("Mozilla/5.0 (Linux; Android) Shift-TV")
+    val normal = androidx.media3.datasource.DefaultDataSource.Factory(context, http)
     val routing = DataSource.Factory {
         val plain = normal.createDataSource()
         object : DataSource by plain {

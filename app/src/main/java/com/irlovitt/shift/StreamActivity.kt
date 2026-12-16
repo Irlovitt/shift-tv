@@ -56,6 +56,7 @@ class StreamActivity : ComponentActivity(), NvConnectionListener, SurfaceHolder.
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NowPlaying.pauseForVideo()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val address = intent.getStringExtra(EXTRA_ADDRESS)
         host = PcStream.hosts(this).firstOrNull { it.address == address } ?: run { finish(); return }

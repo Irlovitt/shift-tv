@@ -14,6 +14,9 @@
 
     <!-- Network page: speed test, connection details and Wi-Fi info. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Music keeps playing in the background. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- Live TV guide: read Fire TV's channels and listings. -->
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
     <!-- Games tab: read games from USB sticks. -->
@@ -122,6 +125,14 @@
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Shift.Overlay" />
+        <service
+            android:name=".PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
         <receiver
             android:name=".UpdateStatusReceiver"
             android:exported="false" />

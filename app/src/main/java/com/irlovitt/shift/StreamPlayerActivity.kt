@@ -33,6 +33,7 @@ class StreamPlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        NowPlaying.pauseForVideo()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val list = lineup
         index = list.indexOfFirst { it.id == intent.getLongExtra(EXTRA_ID, 0) }.coerceAtLeast(0)

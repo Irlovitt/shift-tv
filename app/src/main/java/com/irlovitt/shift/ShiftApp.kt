@@ -279,6 +279,7 @@ private fun TopBar(state: ShiftState, selected: Int, onSelect: (Int) -> Unit) {
                 }
             }
         }
+        NowPlayingPill()
         Surface(
             onClick = { state.panelOpen = true },
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
@@ -593,4 +594,28 @@ private fun Placeholder(message: String) {
 
 private fun startSafely(context: Context, intent: Intent) {
     runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** Top-bar pill while music plays: what's on; press to open the player. */
+@Composable
+private fun NowPlayingPill() {
+    val context = LocalContext.current
+    if (NowPlaying.kind == null) return
+    Surface(
+        onClick = { NowPlaying.open(context) },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF2A2340), focusedContainerColor = Color(0xFF3A2F5C)),
+        modifier = Modifier.padding(end = 12.dp).width(260.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(if (NowPlaying.isPlaying) "\u266B" else "\u23F8", color = Accent, modifier = Modifier.padding(end = 8.dp))
+            Column {
+                Text(NowPlaying.title, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                NowPlaying.subtitle?.let {
+                    Text(it, color = QuietText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
 }
