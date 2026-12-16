@@ -37,7 +37,7 @@ class StreamPlayerActivity : ComponentActivity() {
         val list = lineup
         index = list.indexOfFirst { it.id == intent.getLongExtra(EXTRA_ID, 0) }.coerceAtLeast(0)
         if (list.isEmpty()) { finish(); return }
-        player = ExoPlayer.Builder(this).build()
+        player = freeTvPlayer(this)
         val view = PlayerView(this).apply { useController = false; this.player = this@StreamPlayerActivity.player; keepScreenOn = true }
         banner = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 22f

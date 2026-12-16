@@ -268,6 +268,8 @@ object FreeTv {
             .filter { (it.substringAfter('@').toLongOrNull() ?: 0) > cutoff }.map { it.substringBefore('@') }.toSet()
     }
 
+    fun clearDead(context: Context) = prefs(context).edit().remove("free_tv_dead").apply()
+
     fun isDead(dead: Set<String>, stream: String) = deadKey(stream) in dead
 
     fun logo(context: Context, url: String): ImageBitmap? {
@@ -277,4 +279,21 @@ object FreeTv {
         val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
         return runCatching { BitmapFactory.decodeFile(file.path, opts)?.asImageBitmap() }.getOrNull()
     }
+}
+
+/**
+ * Video player for free channels. Many services hand out addresses that redirect between http and
+ * https and turn away players that don't look like a browser, so allow both.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+fun freeTvPlayer(context: Context): androidx.media3.exoplayer.ExoPlayer {
+    val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+        .setAllowCrossProtocolRedirects(true)
+        .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+        .setConnectTimeoutMs(10_000)
+        .setReadTimeoutMs(15_000)
+    val data = androidx.media3.datasource.DefaultDataSource.Factory(context, http)
+    return androidx.media3.exoplayer.ExoPlayer.Builder(context)
+        .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data))
+        .build()
 }

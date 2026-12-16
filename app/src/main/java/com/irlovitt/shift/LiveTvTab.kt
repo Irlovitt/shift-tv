@@ -89,7 +89,7 @@ fun LiveTvTab(refreshKey: Int) {
        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DialogButton("Scan antenna", Modifier.width(160.dp).focusRequesterIf(topButton, true)) { Antenna.scan(context) }
-            DialogButton("Refresh", Modifier.width(120.dp)) { reload++ }
+            DialogButton("Refresh", Modifier.width(120.dp)) { FreeTv.clearDead(context); reload++ }
             DialogButton("Free channels", Modifier.width(160.dp)) { freeOpen = true }
             DialogButton("Set up", Modifier.width(110.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
             if (!SelfSetup.isSetUp(context)) DialogButton("Allow access", Modifier.width(150.dp)) { settingUp = true }
@@ -374,7 +374,7 @@ private fun PreviewWindow(channel: TvChannel?) {
             channel.stream != null -> {
                 var failed by remember(channel.id) { mutableStateOf(false) }
                 val player = remember {
-                    androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply { volume = 0.35f; playWhenReady = true }
+                    freeTvPlayer(context).apply { volume = 0.35f; playWhenReady = true }
                 }
                 androidx.compose.runtime.DisposableEffect(channel.id) {
                     val l = object : androidx.media3.common.Player.Listener {
