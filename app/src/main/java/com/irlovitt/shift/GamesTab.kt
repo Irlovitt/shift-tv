@@ -48,6 +48,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -67,6 +68,7 @@ fun GamesTab(refreshKey: Int) {
     var recent by remember { mutableStateOf(prefs.getString("recent_games", "").orEmpty().split('\n').filter { it.isNotBlank() }) }
     var message by remember { mutableStateOf<String?>(null) }
     var emulatorsOpen by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var settingUp by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<Game?>(null) }
     var tileSize by remember { mutableStateOf(prefs.getString("game_tile_size", "Medium") ?: "Medium") }
@@ -89,6 +91,25 @@ fun GamesTab(refreshKey: Int) {
     }
 
     fun play(game: Game) {
+        if (CustomEmulators.needsInstall(context, game.console)) {
+            // Consoles Shift can't run built in get their free emulator app installed automatically.
+            val app = CustomEmulators.defaults.getValue(game.console)
+            message = "Installing ${app.name} for ${game.console.label}\u2026"
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { CustomEmulators.installDefault(context, game.console) { p -> scope.launch { message = "Installing ${app.name} for ${game.console.label}\u2026 $p%" } } }
+                if (!ok) { message = "Couldn't download ${app.name}. Check the internet connection and try again."; return@launch }
+                // Silent installs finish in a few seconds; otherwise Android asks first.
+                repeat(30) {
+                    kotlinx.coroutines.delay(1_000)
+                    if (CustomEmulators.get(context, game.console) != null) {
+                        message = "${app.name} is ready. It's still experimental and needs a powerful TV, so some games may run slowly."
+                        play(game); return@launch
+                    }
+                }
+                message = "Once ${app.name} finishes installing, choose the game again."
+            }
+            return
+        }
         when {
             CustomEmulators.get(context, game.console) != null -> if (!CustomEmulators.launch(context, game)) { message = "Couldn't start the emulator app for ${game.console.label}."; return }
             Cores.builtIn(game.console) -> GameActivity.start(context, game)
@@ -288,7 +309,7 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
             }
         }
         Text("Your own emulator apps", color = Accent, style = MaterialTheme.typography.labelLarge)
-        Text("Use an emulator app you've installed for a console, instead of Shift's built-in one. Shift opens your games straight in it.", color = QuietText)
+        Text("Use an emulator app you've installed for a console, instead of Shift's built-in one. Shift opens your games straight in it. PlayStation 2 uses Play! (free, open source), installed automatically the first time; add another app here to use that instead.", color = QuietText)
         CustomEmulators.all(context).forEach { (console, pkg) ->
             DialogButton("${console.label}: ${CustomEmulators.appName(context, pkg)}  \u00b7  remove") { CustomEmulators.set(context, console, null); reload++ }
         }

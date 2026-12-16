@@ -15,7 +15,38 @@ object CustomEmulators {
     private fun prefs(c: Context) = c.getSharedPreferences("shift_emulators", Context.MODE_PRIVATE)
     private fun map(c: Context) = runCatching { JSONObject(prefs(c).getString("map", "{}")!!) }.getOrDefault(JSONObject())
 
-    fun get(c: Context, console: Console): String? = map(c).optString(console.name).ifBlank { null }?.takeIf { installed(c, it) }
+    /** Your chosen app for [console], if any. */
+    fun custom(c: Context, console: Console): String? = map(c).optString(console.name).ifBlank { null }?.takeIf { installed(c, it) }
+
+    /** The app Shift uses for [console]: yours, else the one Shift installed for it. */
+    fun get(c: Context, console: Console): String? = custom(c, console) ?: defaults[console]?.packageName?.takeIf { installed(c, it) }
+
+    /** Free, open-source emulator apps Shift installs by itself for consoles it can't run built in. */
+    class DefaultApp(val packageName: String, val name: String, val url: () -> String)
+
+    val defaults: Map<Console, DefaultApp> = mapOf(
+        Console.PS2 to DefaultApp("com.virtualapplications.play", "Play!") { playUrl() },
+    )
+
+    /** The newest stable Play! build from its official site. Call off the main thread. */
+    private fun playUrl(): String = runCatching {
+        val base = "https://purei.org/downloads/play/stable/"
+        val conn = (java.net.URL(base).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 8_000; readTimeout = 15_000 }
+        val html = conn.inputStream.use { it.readBytes().decodeToString() }
+        val newest = Regex("href=\"(\\d+)\\.(\\d+)/\"").findAll(html).map { m -> m.groupValues[1].toInt() to m.groupValues[2].toInt() }
+            .maxWithOrNull(compareBy({ it.first }, { it.second })) ?: error("no versions")
+        "$base${newest.first}.${newest.second}/Play-release.apk"
+    }.getOrDefault("https://purei.org/downloads/play/stable/0.70/Play-release.apk")
+
+    fun needsInstall(c: Context, console: Console) = get(c, console) == null && defaults[console] != null
+
+    /** Downloads and installs the console's default emulator app. Call off the main thread. */
+    fun installDefault(c: Context, console: Console, onProgress: (Int) -> Unit): Boolean = runCatching {
+        val app = defaults[console] ?: return false
+        val apk = AppDownloads.download(c, app.url(), "emulator.apk", onProgress)
+        AppDownloads.install(c, apk, app.packageName)
+        true
+    }.getOrDefault(false)
 
     fun set(c: Context, console: Console, pkg: String?) {
         val m = map(c)
@@ -23,7 +54,7 @@ object CustomEmulators {
         prefs(c).edit().putString("map", m.toString()).apply()
     }
 
-    fun all(c: Context): List<Pair<Console, String>> = Console.entries.mapNotNull { con -> get(c, con)?.let { con to it } }
+    fun all(c: Context): List<Pair<Console, String>> = Console.entries.mapNotNull { con -> custom(c, con)?.let { con to it } }
 
     private fun installed(c: Context, pkg: String) = runCatching { c.packageManager.getPackageInfo(pkg, 0) }.isSuccess
 
