@@ -249,8 +249,12 @@ impl Smallvil {
             .env("SLINT_SCALE_FACTOR", format!("{scale:.3}"))
             .spawn()
         {
-            Ok(child) => {
+            Ok(mut child) => {
                 self.shell_pid = Some(child.id());
+                // Collect it when it exits, so it doesn't linger as a zombie process.
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
                 true
             }
             Err(_) => false,

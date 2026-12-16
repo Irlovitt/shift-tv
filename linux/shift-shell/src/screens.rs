@@ -85,8 +85,30 @@ impl Screen for QuickSettings {
         v.push(button("Close apps", "close-apps"));
         v.push(button(format!("Stats on screen: {}", on_off(settings::flag("stats_overlay", false))), "stats"));
         v.push(Item::Section("Shift updates".into()));
-        v.push(Item::Text(format!("Up to date (build {}).", option_env!("GITHUB_RUN_NUMBER").unwrap_or("dev"))));
-        v.push(Item::Progress("Check for updates".into(), false, 0.0, "update".into()));
+        {
+            use crate::updates::{installed, state, State::*};
+            let have = if installed() > 0 { installed().to_string() } else { "dev".into() };
+            let st = state();
+            v.push(Item::Text(match &st {
+                Done => "Installing\u{2026} Shift will close and reopen by itself in a few seconds.".into(),
+                Downloading(p) => format!("Downloading update\u{2026} {p}%"),
+                Available(n) => format!("Build {n} is available (you have {have})."),
+                _ => format!("Up to date (build {have})."),
+            }));
+            // One button throughout, so the highlight never jumps away: while it works it grays out
+            // and fills like a progress bar.
+            let (label, busy, fraction) = match &st {
+                Checking => ("Checking for updates\u{2026}".to_string(), true, 0.0),
+                Downloading(p) => (format!("Downloading\u{2026} {p}%"), true, *p as f32 / 100.0),
+                Done => ("Installing\u{2026}".to_string(), true, 1.0),
+                Available(_) => ("Update now".to_string(), false, 0.0),
+                _ => ("Check for updates".to_string(), false, 0.0),
+            };
+            v.push(Item::Progress(label, busy, fraction, "update".into()));
+            if let Failed(why) = st {
+                v.push(Item::Alert(why));
+            }
+        }
         v.push(Item::Section("Power".into()));
         v.push(button("Sleep", "sleep"));
         v.push(button("Restart", "restart"));
@@ -113,7 +135,7 @@ impl Screen for QuickSettings {
             return request_switch(&target, || Flow::Stay);
         }
         let run = |cmd: &str| {
-            let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
+            data::detach(std::process::Command::new("sh").arg("-c").arg(cmd));
             Flow::Stay
         };
         match id {
@@ -144,15 +166,26 @@ impl Screen for QuickSettings {
             }),
             "sleep" => run("systemctl suspend"),
             "restart" => guarded("Enter the PIN to restart", || {
-                let _ = std::process::Command::new("systemctl").arg("reboot").spawn();
+                data::detach(std::process::Command::new("systemctl").arg("reboot"));
                 Flow::Stay
             }),
             "off" => guarded("Enter the PIN to turn off", || {
-                let _ = std::process::Command::new("systemctl").arg("poweroff").spawn();
+                data::detach(std::process::Command::new("systemctl").arg("poweroff"));
                 Flow::Stay
             }),
             "advanced" => guarded("Enter the PIN to open Advanced settings", || Flow::Push(Box::new(crate::advanced::Advanced::default()))),
+            "controllers" => Flow::Push(Box::new(crate::controllers::ControllersPage)),
+            "network" => guarded("Enter the PIN to open network settings", || Flow::Push(Box::new(crate::network::Network))),
             "editor" => guarded("Enter the PIN to edit the home screen", || Flow::Replace(Box::new(crate::editor::HomeEditor::default()))),
+            "update" => {
+                use crate::updates::{check, state, update, State::*};
+                match state() {
+                    Available(_) => update(),
+                    Idle | Failed(_) => check(),
+                    _ => {}
+                }
+                Flow::Stay
+            }
             "close" => Flow::Close,
             other => self.soon(other),
         }
@@ -278,12 +311,17 @@ impl Screen for ProfileEditor {
 pub struct NameInput {
     title: String,
     text: String,
+    /// Shows dots instead of the text (passwords), and allows Wi-Fi's 63 characters.
+    secret: bool,
     done: Option<Box<dyn FnOnce(String) -> Flow>>,
 }
 
 impl NameInput {
     pub fn new(title: &str, initial: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
-        NameInput { title: title.into(), text: initial.into(), done: Some(done) }
+        NameInput { title: title.into(), text: initial.into(), secret: false, done: Some(done) }
+    }
+    pub fn secret(title: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
+        NameInput { title: title.into(), text: String::new(), secret: true, done: Some(done) }
     }
 }
 
@@ -292,7 +330,11 @@ impl Screen for NameInput {
         Sheet {
             style: Style::Dialog(420.0),
             title: self.title.clone(),
-            items: vec![Item::Field(self.text.clone(), "field".into()), button("Save", "save"), button("Cancel", "cancel")],
+            items: vec![
+                Item::Field(if self.secret { "\u{2022}".repeat(self.text.chars().count()) } else { self.text.clone() }, "field".into()),
+                button(if self.secret { "Connect" } else { "Save" }, "save"),
+                button("Cancel", "cancel"),
+            ],
         }
     }
     fn typing(&self) -> bool {
@@ -302,7 +344,7 @@ impl Screen for NameInput {
         if k == "erase" {
             self.text.pop();
         } else if let Some(t) = k.strip_prefix("char:") {
-            if self.text.chars().count() + t.chars().count() <= 30 {
+            if self.text.chars().count() + t.chars().count() <= if self.secret { 63 } else { 30 } {
                 self.text.push_str(t);
             }
         }

@@ -99,10 +99,16 @@ jobs:
   display:
     runs-on: ubuntu-latest
     needs: build
+    # Built on Debian 12 (glibc 2.36) so the programs run on any current Linux, not only the newest.
+    container: debian:bookworm
     steps:
+      - name: Install tools and libraries
+        run: |
+          apt-get update
+          apt-get install -y curl ca-certificates git build-essential pkg-config libinput-dev libudev-dev libseat-dev libgbm-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-      - name: Install libraries
-        run: sudo apt-get update && sudo apt-get install -y libinput-dev libudev-dev libseat-dev libgbm-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev pkg-config
       - name: Build the display server and Shift's interface
         run: |
           (cd linux/shift-display && cargo build --release --locked)

@@ -25,7 +25,7 @@ pub fn launch(app: &App) {
     for code in ["%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"] {
         cmd = cmd.replace(code, "");
     }
-    let _ = Command::new("sh")
+    let child = Command::new("sh")
         .arg("-c")
         .arg(cmd.trim())
         .env("GDK_BACKEND", "wayland")
@@ -34,4 +34,9 @@ pub fn launch(app: &App) {
         .env("MOZ_ENABLE_WAYLAND", "1")
         .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
         .spawn();
+    if let Ok(mut c) = child {
+        std::thread::spawn(move || {
+            let _ = c.wait();
+        });
+    }
 }

@@ -258,9 +258,11 @@ component SheetView inherits Rectangle {
                     Text { x: 20px; y: 20px; text: it.text; color: white; font-size: 16px; font-weight: 500; letter-spacing: 0.15px; }
                     VerticalLayout {
                         x: 20px; y: 20px + 24px + 8px; width: parent.width - 40px; spacing: 8px; alignment: start;
+                        // A line with no value is a note across the card.
                         for l[li] in it.buttons: HorizontalLayout {
-                            Text { width: 220px; text: l; color: Fire.quiet; font-size: 16px; letter-spacing: 0.5px; }
-                            Text { text: it.avatars[li].label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-stretch: 1; }
+                            if it.avatars[li].label == "": Text { text: l; color: Fire.quiet; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-stretch: 1; }
+                            if it.avatars[li].label != "": Text { width: 220px; text: l; color: Fire.quiet; font-size: 16px; letter-spacing: 0.5px; }
+                            if it.avatars[li].label != "": Text { text: it.avatars[li].label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-stretch: 1; }
                         }
                     }
                 }

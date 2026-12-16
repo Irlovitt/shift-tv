@@ -680,6 +680,15 @@ pub fn clock() -> String {
     out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
+/// Starts a program and collects it when it exits, so it doesn't linger as a zombie process.
+pub fn detach(cmd: &mut Command) {
+    if let Ok(mut c) = cmd.spawn() {
+        std::thread::spawn(move || {
+            let _ = c.wait();
+        });
+    }
+}
+
 /// Does what a tile says. Apps and players open full screen in front of Shift.
 pub fn act(a: &Act) {
     match a {
@@ -689,11 +698,11 @@ pub fn act(a: &Act) {
             for code in ["%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"] {
                 cmd = cmd.replace(code, "");
             }
-            let _ = Command::new("sh").arg("-c").arg(cmd.trim()).spawn();
+            detach(Command::new("sh").arg("-c").arg(cmd.trim()));
         }
         Act::Folder(_) => {}
         Act::Play(path) => {
-            let _ = Command::new("mpv").args(["--fs", "--save-position-on-quit", "--hwdec=auto-safe", "--force-window=yes"]).arg(path).spawn();
+            detach(Command::new("mpv").args(["--fs", "--save-position-on-quit", "--hwdec=auto-safe", "--force-window=yes"]).arg(path));
         }
     }
 }

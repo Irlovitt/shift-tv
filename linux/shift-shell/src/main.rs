@@ -2,14 +2,17 @@
 //! shift-display, which shows it whenever Home is pressed. Apps and players open full screen in front.
 
 mod advanced;
+mod controllers;
 mod crypto;
 mod data;
 mod editor;
 mod layout;
+mod network;
 mod screens;
 mod settings;
 mod sheet;
 mod sounds;
+mod updates;
 mod shiftapp;
 
 use std::{cell::RefCell, rc::Rc};
@@ -455,6 +458,11 @@ fn typed(s: &str) -> Option<&str> {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // The updater runs this to check a new build works on this PC before installing it.
+    if std::env::args().any(|a| a == "--version") {
+        println!("shift-shell build {}", option_env!("GITHUB_RUN_NUMBER").unwrap_or("dev"));
+        return Ok(());
+    }
     let ui = Shell::new()?;
     ui.window().set_fullscreen(true);
 
@@ -471,6 +479,8 @@ fn main() -> Result<(), slint::PlatformError> {
         folder_back: Focus::Top(1),
         edit: String::new(),
     }));
+    // Look for a newer Shift once at startup, as Fire TV does (only GitHub is contacted).
+    updates::check();
     // "Who's watching?" when Shift starts, if there's more than one profile (pickerOnWake).
     if settings::profiles().len() > 1 && settings::flag("picker_on_wake", true) {
         let mut s = st.borrow_mut();
