@@ -128,6 +128,19 @@ object MusicFiles {
         (0 until a.length()).map { a.getJSONObject(it) }.map { Track(it.getString("t"), it.getString("u"), k) }
     }
 
+    /** Files next to an smb:// file whose names start the same (subtitles, for example). Call off the main thread. */
+    fun shareSiblings(context: Context, uri: Uri, extensions: Set<String>): List<String> = runCatching {
+        val s = shareFor(context, uri) ?: return emptyList()
+        val segs = uri.pathSegments.drop(1)
+        val dir = segs.dropLast(1).joinToString("\\")
+        val base = segs.last().substringBeforeLast('.').lowercase()
+        withShare(s) { disk ->
+            disk.list(dir).map { it.fileName }.filter { n ->
+                n.lowercase().startsWith(base) && n.substringAfterLast('.', "").lowercase() in extensions
+            }.map { n -> "smb://${s.host}/${s.share}/" + (segs.dropLast(1) + n).joinToString("/") { Uri.encode(it) } }
+        }
+    }.getOrDefault(emptyList())
+
     /** Finds the saved share for an smb:// address so the player can sign in. */
     fun shareFor(context: Context, uri: Uri): MusicShare? = shares(context).firstOrNull {
         it.host.equals(uri.host, true) && uri.pathSegments.firstOrNull().equals(it.share, true)

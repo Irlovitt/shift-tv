@@ -25,6 +25,8 @@ data class PlexItem(
     val parentTitle: String?,
     val grandparentTitle: String?,
     val index: Int?,
+    /** Subtitle files Plex keeps beside the video: (address, language, format). */
+    val subtitles: List<Triple<String, String, String>> = emptyList(),
 )
 
 /** A Plex library section (Movies, TV Shows, Music). */
@@ -155,6 +157,11 @@ object Plex {
                 parentTitle = m.optString("parentTitle").ifBlank { null },
                 grandparentTitle = m.optString("grandparentTitle").ifBlank { null },
                 index = m.optInt("index").takeIf { it > 0 },
+                subtitles = part?.optJSONArray("Stream")?.let { st ->
+                    (0 until st.length()).map { st.getJSONObject(it) }
+                        .filter { it.optInt("streamType") == 3 && it.optString("key").isNotBlank() }
+                        .map { Triple(it.getString("key"), it.optString("languageCode").ifBlank { it.optString("language", "und") }, it.optString("codec")) }
+                }.orEmpty(),
             )
         }
     }
@@ -171,6 +178,9 @@ object Plex {
         val p = path ?: return null
         return "$base/photo/:/transcode?width=$w&height=$h&minSize=1&upscale=1&url=${URLEncoder.encode(p, "UTF-8")}&X-Plex-Token=${serverToken(c)}"
     }
+
+    /** A Plex subtitle file's full address. */
+    fun subtitleUrl(c: Context, key: String): String? = server(c)?.let { "$it$key${if ('?' in key) '&' else '?'}X-Plex-Token=${serverToken(c)}" }
 
     /** The file itself, for direct play. */
     fun directUrl(c: Context, item: PlexItem): String? {

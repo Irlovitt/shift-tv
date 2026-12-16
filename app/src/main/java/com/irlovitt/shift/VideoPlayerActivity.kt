@@ -66,10 +66,12 @@ class VideoPlayerActivity : ComponentActivity() {
                 finish()
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) { Movies.saveResume(this@VideoPlayerActivity, uri, 0); finish() }
+                if (state == Player.STATE_ENDED) { Movies.saveResume(this@VideoPlayerActivity, uri, 0); Shows.setWatched(this@VideoPlayerActivity, uri, true); finish() }
             }
         })
         player.setMediaItem(MediaItem.fromUri(uri))
+        Tracks.applyPreferences(this, player)
+        addSubtitlesLater()
         val resume = when {
             intent.getBooleanExtra(EXTRA_FROM_START, false) -> 0
             plexKey != null -> intent.getLongExtra(EXTRA_OFFSET, 0)
@@ -82,8 +84,33 @@ class VideoPlayerActivity : ComponentActivity() {
         view.requestFocus()
     }
 
+    /** Looks for subtitle files (beside the video, or kept by Plex) and adds them without restarting playback. */
+    private fun addSubtitlesLater() {
+        val app = applicationContext
+        val key = plexKey
+        Thread {
+            val subs = runCatching {
+                if (key != null) Plex.metadata(app, key)?.subtitles.orEmpty().mapNotNull { (k, lang, codec) ->
+                    Plex.subtitleUrl(app, k)?.let { url ->
+                        MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(url)).setMimeType(Tracks.mime(codec)).setLanguage(lang).build()
+                    }
+                } else Tracks.sideFiles(app, uri)
+            }.getOrDefault(emptyList())
+            if (subs.isEmpty()) return@Thread
+            runOnUiThread {
+                if (isFinishing || !::player.isInitialized) return@runOnUiThread
+                val current = player.currentMediaItem ?: return@runOnUiThread
+                if (triedFallback) return@runOnUiThread
+                val pos = player.currentPosition
+                player.setMediaItem(current.buildUpon().setSubtitleConfigurations(subs).build(), pos)
+                player.prepare()
+            }
+        }.start()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) when (event.keyCode) {
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS -> { Tracks.showPicker(this, player); return true }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { player.playWhenReady = !player.playWhenReady; return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { player.seekTo(player.currentPosition + 30_000); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); return true }
@@ -104,6 +131,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 Thread { runCatching { Plex.reportProgress(app, key, pos, dur, "stopped"); if (done) Plex.markWatched(app, key) } }.start()
             }
             Movies.saveResume(this, uri, if (done) 0 else pos)
+            if (done) Shows.setWatched(this, uri, true)
             val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { android.net.Uri.parse(uri).lastPathSegment.orEmpty() }
             if (done || pos < 60_000) History.forget(this, "movie:$uri")
             else History.record(this, "movie:$uri", "movie", title, "${pos / 60_000} min in", intent.getStringExtra(EXTRA_ART),

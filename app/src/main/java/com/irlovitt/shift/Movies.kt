@@ -28,11 +28,12 @@ object Movies {
         return Movie(t, n.ifEmpty { t.title }, year)
     }
 
+    // TV episodes go to the Shows tab, not Movies.
     fun local(context: Context): List<Movie> =
-        MusicFiles.local(context, MusicFiles.videoExtensions, "Movies").values.flatten().map(::parse).sortedBy { it.name.lowercase() }
+        MusicFiles.local(context, MusicFiles.videoExtensions, "Movies").values.flatten().filterNot { Shows.isEpisode(it.title) }.map(::parse).sortedBy { it.name.lowercase() }
 
     fun fromShare(context: Context, s: MusicShare): List<Movie> =
-        MusicFiles.shareTracks(context, s, extensions = MusicFiles.videoExtensions, tag = "video").values.flatten().map(::parse).sortedBy { it.name.lowercase() }
+        MusicFiles.shareTracks(context, s, extensions = MusicFiles.videoExtensions, tag = "video").values.flatten().filterNot { Shows.isEpisode(it.title) }.map(::parse).sortedBy { it.name.lowercase() }
 
     private fun get(url: String): String? = runCatching {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -42,15 +43,16 @@ object Movies {
     }.getOrNull()
 
     /** Looks the movie up on Wikipedia (film articles), cached on the TV. Call off the main thread. */
-    fun info(context: Context, m: Movie): MovieInfo {
-        val f = File(File(context.filesDir, "meta").apply { mkdirs() }, "movie_" + (m.name + m.year).replace(Regex("[^A-Za-z0-9]"), "_") + ".json")
+    fun info(context: Context, m: Movie, kind: String = "film"): MovieInfo {
+        val prefix = if (kind == "film") "movie_" else "show_"
+        val f = File(File(context.filesDir, "meta").apply { mkdirs() }, prefix + (m.name + m.year).replace(Regex("[^A-Za-z0-9]"), "_") + ".json")
         val j = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
         val data = j ?: run {
-            val q = URLEncoder.encode("${m.name} ${m.year ?: ""} film", "UTF-8")
+            val q = URLEncoder.encode("${m.name} ${m.year ?: ""} ${if (kind == "film") "film" else "TV series"}", "UTF-8")
             val search = get("https://en.wikipedia.org/w/rest.php/v1/search/page?limit=5&q=$q")
             val key = search?.let { runCatching { JSONObject(it).getJSONArray("pages") }.getOrNull() }?.let { arr ->
                 (0 until arr.length()).map { arr.getJSONObject(it) }
-                    .firstOrNull { it.optString("description").contains("film", true) }?.optString("key")
+                    .firstOrNull { d -> val desc = d.optString("description"); if (kind == "film") desc.contains("film", true) else desc.contains("television", true) || desc.contains("TV series", true) || desc.contains("sitcom", true) || desc.contains("animated series", true) }?.optString("key")
             }
             val summary = key?.let { get("https://en.wikipedia.org/api/rest_v1/page/summary/" + URLEncoder.encode(it, "UTF-8")) }
             (summary?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()).also { if (search != null) f.writeText(it.toString()) }

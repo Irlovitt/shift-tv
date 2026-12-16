@@ -297,7 +297,10 @@ fun ShowsTab(refreshKey: Int) {
     val context = LocalContext.current
     var connecting by remember { mutableStateOf(false) }
     var version by remember { mutableStateOf(0) }
+    val shares = remember(refreshKey, version) { MusicFiles.shares(context) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 48.dp), modifier = Modifier.fillMaxSize()) {
+        item(key = "local$version") { LocalShowRows("On USB and this TV", refreshKey + version) { Shows.local(context) } }
+        shares.forEach { sh -> item(key = "sh_${sh.host}_${sh.share}_${sh.path}_$version") { LocalShowRows("${sh.name} (network)", refreshKey + version) { Shows.fromShare(context, sh) } } }
         if (!Plex.isConnected(context)) {
             item {
                 Column(
@@ -305,7 +308,7 @@ fun ShowsTab(refreshKey: Int) {
                     modifier = Modifier.fillMaxWidth().background(PanelColor, RoundedCornerShape(16.dp)).padding(24.dp),
                 ) {
                     Text("Shows from your media server", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                    Text("Connect Plex to see your TV shows here, with seasons, episodes and what to watch next.", color = QuietText)
+                    Text("Shows on USB drives, in a TV Shows folder or on your network shares (added in Movies or Music setup) appear here automatically when their files are named like \"Show S01E02\". Connect Plex to add your server's shows too.", color = QuietText)
                     DialogButton("Connect Plex", Modifier.width(220.dp)) { connecting = true }
                 }
             }
