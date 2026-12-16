@@ -149,7 +149,12 @@ object LiveTv {
     }
 
     fun logo(context: Context, channel: TvChannel): ImageBitmap? = runCatching {
-        context.contentResolver.openInputStream(TvContract.buildChannelLogoUri(channel.id))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+        val uri = TvContract.buildChannelLogoUri(channel.id)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 200) sample *= 2
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap() }
     }.getOrNull()
 
     /** Watches a channel: antenna channels play inside Shift; app channels open their app on that channel. */

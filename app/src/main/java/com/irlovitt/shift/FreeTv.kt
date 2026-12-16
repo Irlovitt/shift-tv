@@ -272,13 +272,39 @@ object FreeTv {
 
     fun isDead(dead: Set<String>, stream: String) = deadKey(stream) in dead
 
-    fun logo(context: Context, url: String): ImageBitmap? {
-        val file = cacheFile(context, "logo_" + url.hashCode() + ".img")
-        if (!file.exists()) runCatching { open(url).use { i -> file.outputStream().use { i.copyTo(it) } } }
-        if (!file.exists() || file.length() == 0L) return null
-        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-        return runCatching { BitmapFactory.decodeFile(file.path, opts)?.asImageBitmap() }.getOrNull()
+    // Pictures already decoded, kept to about 24 MB so scrolling back doesn't redo the work.
+    private val memory = object : android.util.LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
+    // At most four pictures download or decode at once, however fast the list scrolls.
+    private val gate = java.util.concurrent.Semaphore(4)
+
+    fun logo(context: Context, url: String): ImageBitmap? {
+        memory.get(url)?.let { return it }
+        gate.acquire()
+        try {
+            memory.get(url)?.let { return it }
+            val file = cacheFile(context, "logo_" + url.hashCode() + ".img")
+            if (!file.exists()) runCatching {
+                val tmp = java.io.File(file.path + ".part")
+                open(url).use { i -> tmp.outputStream().use { i.copyTo(it) } }
+                tmp.renameTo(file)
+            }
+            if (!file.exists() || file.length() == 0L) return null
+            return decodeSmall(file.path)?.also { memory.put(url, it) }
+        } finally {
+            gate.release()
+        }
+    }
+
+    /** Decodes a picture no bigger than needed on screen; huge logos would otherwise eat the TV's memory. */
+    fun decodeSmall(path: String, max: Int = 400): ImageBitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= max) sample *= 2
+        BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    }.getOrNull()
 }
 
 /**

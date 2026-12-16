@@ -72,7 +72,8 @@ fun LiveTvTab(refreshKey: Int) {
             val firePrograms = runCatching { LiveTv.programs(context) }.getOrDefault(emptyMap())
             val free = runCatching { FreeTv.channels(context) }.getOrDefault(emptyList())
             val freePrograms = runCatching { FreeTv.programs(context, free) }.getOrDefault(emptyMap())
-            (fire + free.map { it.tv }) to (firePrograms + freePrograms)
+            // Playlists sometimes list the same channel twice; two rows with one id crash the guide's list.
+            (fire + free.map { it.tv }).distinctBy { it.id } to (firePrograms + freePrograms)
         }
     }
     var filter by remember { mutableStateOf<String?>(null) }
@@ -201,7 +202,9 @@ private fun TimeHeader(start: Long) {
 private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, start: Long, onFocused: () -> Unit = {}, onClick: () -> Unit) {
     val context = LocalContext.current
     val logo by produceState<ImageBitmap?>(initialValue = null, channel.id) {
-        value = withContext(Dispatchers.IO) { channel.logoUrl?.let { FreeTv.logo(context, it) } ?: LiveTv.logo(context, channel) }
+        // Wait a moment: rows that fly past while scrolling fast are gone before any work starts.
+        kotlinx.coroutines.delay(250)
+        value = withContext(Dispatchers.IO) { runCatching { channel.logoUrl?.let { FreeTv.logo(context, it) } ?: LiveTv.logo(context, channel) }.getOrNull() }
     }
     val now = System.currentTimeMillis()
     val end = start + WINDOW_MS
