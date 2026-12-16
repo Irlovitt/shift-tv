@@ -14,6 +14,8 @@
 
     <!-- Network page: speed test, connection details and Wi-Fi info. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Turns the firewall back on when the TV starts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Music keeps playing in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -171,6 +173,15 @@
         <receiver
             android:name=".UpdateStatusReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".FirewallBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Firewall: blocks chosen apps' internet access locally with Android's VPN feature. -->
         <service

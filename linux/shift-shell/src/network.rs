@@ -168,8 +168,25 @@ impl Screen for Network {
             ],
         };
         v.push(Item::Group("Speed test".into(), speed));
+        let ids: Vec<String> = crate::data::all_apps().into_iter().map(|a| a.0).collect();
+        let blocked = crate::firewall::blocked_count(&ids);
+        v.push(Item::Group(
+            "Firewall".into(),
+            vec![(
+                if blocked == 0 {
+                    "Off. Choose apps to block their internet access.".into()
+                } else {
+                    format!(
+                        "Blocking internet for {blocked} app{}. Blocked apps run with no network at all, through Flatpak's sandbox on this PC; nothing is sent anywhere. Stays on when the PC restarts.",
+                        if blocked == 1 { "" } else { "s" }
+                    )
+                },
+                String::new(),
+            )],
+        ));
+        v.push(Item::Fixed(vec![("Choose apps to block".into(), "firewall".into(), 280.0)]));
         v.push(Item::Heading("App network use".into()));
-        v.push(Item::Quiet("Each app's data use and the firewall are coming to Shift for Linux next.".into()));
+        v.push(Item::Quiet("Each app's data use is coming to Shift for Linux next.".into()));
         Sheet { style: Style::Wide(String::new(), None), title: "Network".into(), items: v }
     }
 
@@ -189,6 +206,7 @@ impl Screen for Network {
                 Flow::Stay
             }
             "wifi" => Flow::Push(Box::new(WifiList::default())),
+            "firewall" => Flow::Push(Box::new(BlockList)),
             _ => Flow::Close,
         }
     }
@@ -274,4 +292,33 @@ fn join(ssid: &str, password: Option<String>) {
             *n = Some(if ok { format!("Connected to {ssid}.") } else { format!("Couldn't connect to {ssid}. Check the password and try again.") });
         }
     });
+}
+
+/// Shift apps, each Allowed or Blocked; choosing one switches it.
+struct BlockList;
+
+impl Screen for BlockList {
+    fn build(&mut self) -> Sheet {
+        let mut v = vec![Item::Quiet("Blocked apps can't reach the internet; everything else works as usual. A blocked app that's open is closed, so the block starts right away.".into())];
+        let apps = crate::data::all_apps();
+        if apps.is_empty() {
+            v.push(Item::Quiet("No Shift apps installed yet.".into()));
+        }
+        for (id, name) in apps {
+            let b = crate::firewall::is_blocked(&id);
+            v.push(Item::Button(format!("{name}: {}", if b { "Blocked" } else { "Allowed" }), format!("app:{id}")));
+        }
+        v.push(Item::Button("Done".into(), "done".into()));
+        Sheet { style: Style::Dialog(560.0), title: "Block internet for apps".into(), items: v }
+    }
+
+    fn ok(&mut self, id: &str) -> Flow {
+        match id.strip_prefix("app:") {
+            Some(app) => {
+                crate::firewall::set_blocked(app, !crate::firewall::is_blocked(app));
+                Flow::Stay
+            }
+            None => Flow::Close,
+        }
+    }
 }

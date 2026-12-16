@@ -203,6 +203,11 @@ pub fn move_entry(id: &str, delta: i32) {
     }
 }
 
+/// Every Shift app on this PC: (id, name), hidden ones too.
+pub fn all_apps() -> Vec<(String, String)> {
+    apps().into_iter().map(|a| (a.id, a.name)).collect()
+}
+
 pub fn hidden_apps() -> Vec<AppRef> {
     let all = apps();
     let arr = Arrangement::load();

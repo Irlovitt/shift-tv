@@ -81,6 +81,8 @@ fun NetworkScreen(state: ShiftState) {
         value = if (usageAccess) withContext(Dispatchers.IO) { runCatching { DataUsage.query(context, period) }.getOrDefault(emptyList()) } else emptyList()
     }
     var detail by remember { mutableStateOf<AppUsage?>(null) }
+    // The firewall's own app list, so blocking works without usage access.
+    var choosing by remember { mutableStateOf(false) }
 
     // Blocking needs Android's one-time VPN consent; remember which app was waiting for it.
     var pendingBlock by remember { mutableStateOf<String?>(null) }
@@ -158,10 +160,11 @@ fun NetworkScreen(state: ShiftState) {
             Card("Firewall") {
                 val blocked = state.blockedApps
                 Text(
-                    if (blocked.isEmpty()) "Off. Select an app below to block its internet access."
-                    else "Blocking internet for ${blocked.size} app${if (blocked.size == 1) "" else "s"}. Uses Android's VPN feature on the TV only; nothing is sent anywhere. Turns off after a restart until Shift starts at boot.",
+                    if (blocked.isEmpty()) "Off. Choose apps to block their internet access."
+                    else "Blocking internet for ${blocked.size} app${if (blocked.size == 1) "" else "s"}. Uses Android's VPN feature on the TV only; nothing is sent anywhere. Comes back on by itself when the TV restarts.",
                     color = QuietText,
                 )
+                DialogButton("Choose apps to block", Modifier.width(280.dp)) { choosing = true }
             }
 
             Text("App network use", style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -195,6 +198,29 @@ fun NetworkScreen(state: ShiftState) {
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+
+    if (choosing) {
+        val apps by produceState<List<TvApp>?>(initialValue = null) {
+            value = withContext(Dispatchers.IO) { runCatching { InstalledApps.load(context) }.getOrDefault(emptyList()) }
+        }
+        ShiftDialog(title = "Block internet for apps", onDismiss = { choosing = false }, width = 560.dp) { focus ->
+            Text("Blocked apps can't reach the internet; everything else works as usual.", color = QuietText)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.height(380.dp).verticalScroll(rememberScrollState()),
+            ) {
+                val list = apps
+                if (list == null) Text("Loading\u2026", color = QuietText)
+                list?.forEachIndexed { i, app ->
+                    val isBlocked = app.packageName in state.blockedApps
+                    DialogButton("${app.label}: ${if (isBlocked) "Blocked" else "Allowed"}", Modifier.focusRequesterIf(focus, i == 0)) {
+                        setBlocked(app.packageName, !isBlocked)
+                    }
+                }
+                DialogButton("Done", Modifier.focusRequesterIf(focus, list.isNullOrEmpty())) { choosing = false }
+            }
+        }
+    }
 
     detail?.let { item ->
         val pkg = item.packageName

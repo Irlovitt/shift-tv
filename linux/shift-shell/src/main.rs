@@ -6,6 +6,7 @@ mod controllers;
 mod crypto;
 mod data;
 mod editor;
+mod firewall;
 mod layout;
 mod network;
 mod screens;

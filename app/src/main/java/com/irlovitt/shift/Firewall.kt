@@ -93,3 +93,16 @@ class FirewallVpnService : VpnService() {
         }
     }
 }
+
+/**
+ * Turns the firewall back on when the TV starts, and after Shift updates, so blocked apps stay
+ * blocked without opening Shift first. Android only allows this once the one-time VPN consent
+ * has been given, which is the case whenever anything was blocked.
+ */
+class FirewallBootReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (Store(context).blockedApps().isEmpty()) return
+        if (VpnService.prepare(context) != null) return
+        FirewallVpnService.apply(context)
+    }
+}
