@@ -38,6 +38,9 @@ object CustomEmulators {
         "$base${newest.first}.${newest.second}/Play-release.apk"
     }.getOrDefault("https://purei.org/downloads/play/stable/0.70/Play-release.apk")
 
+    /** Screens known to start a game handed to them. */
+    private val knownActivities = mapOf("com.virtualapplications.play" to "com.virtualapplications.play.MainActivity")
+
     fun needsInstall(c: Context, console: Console) = get(c, console) == null && defaults[console] != null
 
     /** Downloads and installs the console's default emulator app. Call off the main thread. */
@@ -83,9 +86,18 @@ object CustomEmulators {
             .putExtra("bootPath", game.path)
             .putExtra("AutoStartFile", game.path)
             .putExtra("ROM", game.path)
+        // Emulators that only accept some file names (Play! wants .iso/.bin/.cso, lowercase) still take
+        // the game when it's sent straight to their main screen, so try that first for known apps.
+        knownActivities[pkg]?.let { cls ->
+            if (runCatching { c.startActivity(Intent(view).setClassName(pkg, cls)) }.isSuccess) return true
+        }
         if (view.resolveActivity(c.packageManager) != null && runCatching { c.startActivity(view) }.isSuccess) return true
         view.setDataAndType(uri, "*/*")
         if (view.resolveActivity(c.packageManager) != null && runCatching { c.startActivity(view) }.isSuccess) return true
+        // Many emulators also read a game sent to their launcher screen.
+        c.packageManager.getLaunchIntentForPackage(pkg)?.component?.let { comp ->
+            if (runCatching { c.startActivity(Intent(view).setComponent(comp)) }.isSuccess) return true
+        }
         // The app doesn't take files directly: open it so the game can be picked inside.
         return InstalledApps.launch(c, pkg)
     }
