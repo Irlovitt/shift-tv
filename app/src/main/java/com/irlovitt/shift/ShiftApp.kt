@@ -348,7 +348,6 @@ private fun HomeSection(
         if (actions.movingId != null) {
             Text("Moving: press left or right, then OK to drop", color = QuietText)
         }
-        HomeMediaRows(state.homeRefresh)
         layout.rows.filter { it.visible }.forEach { row ->
             val rowEntries = when (row.id) {
                 "pinned" -> pinned
@@ -369,6 +368,8 @@ private fun HomeSection(
             }
             Spacer(Modifier.height(8.dp))
         }
+        // Your apps stay on top; Continue and Recently added come and go below them.
+        HomeMediaRows(state.homeRefresh)
     }
 }
 
