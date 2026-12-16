@@ -47,12 +47,19 @@ import java.util.Date
 @Composable
 fun LiveTvTab(refreshKey: Int) {
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("shift", android.content.Context.MODE_PRIVATE) }
+    var setupDone by remember { mutableStateOf(prefs.getBoolean("livetv_setup_done", false)) }
+    if (!setupDone) {
+        LiveTvSetup { prefs.edit().putBoolean("livetv_setup_done", true).apply(); setupDone = true }
+        return
+    }
     var reload by remember { mutableIntStateOf(0) }
     var settingUp by remember { mutableStateOf(false) }
     var freeOpen by remember { mutableStateOf(false) }
     val data by produceState<Pair<List<TvChannel>, Map<Long, List<TvProgram>>>?>(initialValue = null, reload, refreshKey) {
         value = withContext(Dispatchers.IO) {
-            val fire = runCatching { LiveTv.channels(context) }.getOrDefault(emptyList())
+            val antenna = prefs.getBoolean("livetv_antenna", true)
+            val fire = if (antenna) runCatching { LiveTv.channels(context) }.getOrDefault(emptyList()) else emptyList()
             val firePrograms = runCatching { LiveTv.programs(context) }.getOrDefault(emptyMap())
             val free = runCatching { FreeTv.channels(context) }.getOrDefault(emptyList())
             val freePrograms = runCatching { FreeTv.programs(context, free) }.getOrDefault(emptyMap())
@@ -64,6 +71,7 @@ fun LiveTvTab(refreshKey: Int) {
             DialogButton("Scan antenna channels", Modifier.width(260.dp)) { Antenna.scan(context) }
             DialogButton("Refresh guide", Modifier.width(200.dp)) { reload++ }
             DialogButton("Free channels", Modifier.width(200.dp)) { freeOpen = true }
+            DialogButton("Set up Live TV", Modifier.width(200.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
             if (!SelfSetup.isSetUp(context)) DialogButton("Set up with one press", Modifier.width(260.dp)) { settingUp = true }
         }
         val d = data
@@ -190,4 +198,72 @@ private fun FreeChannelsDialog(onDone: () -> Unit) {
         DialogButton("+  Add a playlist (M3U address)") { adding = 1 }
         DialogButton("Done") { onDone() }
     }
+}
+
+/** First-time Live TV setup: pick channel sources, scan the antenna, let Shift read Fire TV's list. */
+@Composable
+private fun LiveTvSetup(onDone: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("shift", android.content.Context.MODE_PRIVATE) }
+    var step by remember { mutableIntStateOf(1) }
+    var version by remember { mutableIntStateOf(0) }
+    var antenna by remember { mutableStateOf(prefs.getBoolean("livetv_antenna", true)) }
+    val free = remember(version) { FreeTv.enabled(context) }
+    var settingUp by remember { mutableStateOf(false) }
+    var freeOpen by remember { mutableStateOf(false) }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(step) { runCatching { first.requestFocus() } }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().background(PanelColor, RoundedCornerShape(16.dp)).padding(28.dp),
+    ) {
+        Text("Set up Live TV  \u00b7  step $step of 3", style = MaterialTheme.typography.labelLarge, color = Accent)
+        when (step) {
+            1 -> {
+                Text("Where should your channels come from?", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text("Choose any mix. Everything ends up in one guide, and you can change this later with Set up Live TV.", color = QuietText)
+                DialogButton("Antenna (the TV's built-in tuner): ${if (antenna) "On" else "Off"}", Modifier.focusRequesterIf(first, true)) {
+                    antenna = !antenna; prefs.edit().putBoolean("livetv_antenna", antenna).apply()
+                }
+                FreeTv.allSources(context).forEach { src ->
+                    DialogButton("${src.name} (free, over the internet): ${if (src.id in free) "On" else "Off"}") {
+                        FreeTv.setEnabled(context, src.id, src.id !in free); version++
+                    }
+                }
+                DialogButton("+  Add your own playlist (M3U)") { freeOpen = true }
+                DialogButton("Next") { step = if (antenna) 2 else 3 }
+            }
+            2 -> {
+                Text("Scan for antenna channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(
+                    "1. Connect the antenna to the TV's ANT/Cable input.\n" +
+                        "2. Choose Scan now. The TV's scan takes a few minutes; press Back or Home when it finishes to return here.\n" +
+                        "3. Already scanned? Choose Next.",
+                    color = QuietText,
+                )
+                DialogButton("Scan now", Modifier.focusRequesterIf(first, true)) { Antenna.scan(context) }
+                if (!SelfSetup.isSetUp(context)) {
+                    Text("Shift also needs permission to read Fire TV's channel list:", color = QuietText)
+                    DialogButton("Allow with one press") { settingUp = true }
+                }
+                DialogButton("Next") { step = 3 }
+                DialogButton("Back") { step = 1 }
+            }
+            else -> {
+                Text("You're all set", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(
+                    listOfNotNull(
+                        if (antenna) "Antenna channels" else null,
+                        *FreeTv.allSources(context).filter { it.id in free }.map { it.name }.toTypedArray(),
+                    ).joinToString(", ").ifEmpty { "No sources chosen yet" } + " will show in the guide. Free channels load the first time (a few seconds).",
+                    color = QuietText,
+                )
+                DialogButton("Open the guide", Modifier.focusRequesterIf(first, true)) { onDone() }
+                DialogButton("Back") { step = 1 }
+            }
+        }
+    }
+    if (settingUp) OnePressSetupDialog { settingUp = false }
+    if (freeOpen) FreeChannelsDialog { freeOpen = false; version++ }
 }
