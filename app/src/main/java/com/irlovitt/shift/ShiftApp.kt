@@ -114,6 +114,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
 
     // As the home screen, Back never leaves Shift: it returns to the Home tab instead.
     BackHandler(enabled = true) { selected = 0 }
+    androidx.compose.runtime.LaunchedEffect(state.homePressed) { if (state.homePressed > 0) selected = 0 }
 
     val tileActions = TileActions(
         onClick = { entry ->
@@ -655,7 +656,7 @@ private fun AdvancedScreen(state: ShiftState) {
     var page by remember { mutableStateOf("menu") }
     var settingUp by remember { mutableStateOf(false) }
     fun back() {
-        page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
+        page = when (page) { "tabs", "home" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
     }
     fun open(id: String) { state.advancedEntry = id; page = id }
     BackHandler { back() }
@@ -663,7 +664,7 @@ private fun AdvancedScreen(state: ShiftState) {
     val entries = listOf("shift", "tv", "custom", "data", "perms", "testing")
     val requesters = remember { entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     val title = when (page) {
-        "custom" -> "Customization"; "tabs" -> "Tabs"; "tv" -> "About this TV"; "shift" -> "About Shift"
+        "custom" -> "Customization"; "tabs" -> "Tabs"; "home" -> "Home button"; "tv" -> "About this TV"; "shift" -> "About Shift"
         "perms" -> "Permissions"; "testing" -> "Testing"; else -> "Advanced settings"
     }
     Box(Modifier.fillMaxSize().trapFocus().background(Color(0xF7101418)).padding(horizontal = 64.dp, vertical = 32.dp)) {
@@ -673,7 +674,7 @@ private fun AdvancedScreen(state: ShiftState) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    if (page != "menu") Text("Advanced settings" + if (page == "tabs") "  \u203A  Customization" else "", color = QuietText, style = MaterialTheme.typography.labelLarge)
+                    if (page != "menu") Text("Advanced settings" + if (page == "tabs" || page == "home") "  \u203A  Customization" else "", color = QuietText, style = MaterialTheme.typography.labelLarge)
                     Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
                 }
                 DialogButton(if (page == "menu") "Done" else "Back", Modifier.width(140.dp)) { back() }
@@ -682,7 +683,7 @@ private fun AdvancedScreen(state: ShiftState) {
                 "menu" -> {
                     MenuEntry("About Shift", "Version, license, and the projects and services Shift uses", Modifier.focusRequester(requesters.getValue("shift"))) { open("shift") }
                     MenuEntry("About this TV", "Model, software versions, memory and storage", Modifier.focusRequester(requesters.getValue("tv"))) { open("tv") }
-                    MenuEntry("Customization", "Choose which tabs show", Modifier.focusRequester(requesters.getValue("custom"))) { open("custom") }
+                    MenuEntry("Customization", "Home button, and which tabs show", Modifier.focusRequester(requesters.getValue("custom"))) { open("custom") }
                     MenuEntry("Data and storage", "Saved lists, guides and pictures for Live TV, Music and Games; clear and limits", Modifier.focusRequester(requesters.getValue("data"))) {
                         state.advancedEntry = "data"; state.advancedOpen = false; state.dataOpen = true
                     }
@@ -690,7 +691,8 @@ private fun AdvancedScreen(state: ShiftState) {
                     MenuEntry("Testing", "Remote button test", Modifier.focusRequester(requesters.getValue("testing"))) { open("testing") }
                 }
                 "custom" -> {
-                    MenuEntry("Tabs", "${Section.entries.size - 1 - state.hiddenTabs.size} of ${Section.entries.size - 1} shown", Modifier.focusRequesterIf(first, true)) { page = "tabs" }
+                    MenuEntry("Home button", if (HomeTakeover.wanted(context) && HomeTakeover.helperOn(context)) "Opens Shift" else "Opens Fire TV home", Modifier.focusRequesterIf(first, true)) { page = "home" }
+                    MenuEntry("Tabs", "${Section.entries.size - 1 - state.hiddenTabs.size} of ${Section.entries.size - 1} shown") { page = "tabs" }
                 }
                 "tabs" -> {
                     Text("Hide what you don't use. Hidden tabs keep their settings and come back as they were. Home always shows.", color = QuietText)
@@ -699,6 +701,7 @@ private fun AdvancedScreen(state: ShiftState) {
                         DialogButton("${sec.title}: ${if (hidden) "Hidden" else "Shown"}", Modifier.focusRequesterIf(first, i == 0)) { state.setTabHidden(sec.name, !hidden) }
                     }
                 }
+                "home" -> HomeButtonPage(first)
                 "perms" -> {
                     val usb = GameLibrary.hasAnyAccess(context)
                     val usage = AppCloser.hasUsageAccess(context)
@@ -830,4 +833,39 @@ private fun AboutShift(context: android.content.Context, first: androidx.compose
             }
         }
     }
+}
+
+/** Advanced → Customization → Home button: make the Home button and startup open Shift. */
+@Composable
+private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
+    val context = LocalContext.current
+    var helper by remember { mutableStateOf(HomeTakeover.helperOn(context)) }
+    var wanted by remember { mutableStateOf(HomeTakeover.wanted(context)) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var settingUp by remember { mutableStateOf(false) }
+    val active = helper && wanted
+    fun switch(on: Boolean) {
+        if (busy) return
+        if (!SelfSetup.isSetUp(context)) { settingUp = true; return }
+        busy = true; message = null
+        Thread {
+            val ok = HomeTakeover.setHelper(context, on)
+            if (ok) HomeTakeover.setWanted(context, on)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                busy = false; helper = HomeTakeover.helperOn(context); wanted = HomeTakeover.wanted(context)
+                if (!ok) message = "That didn't work. Make sure ADB debugging is on (Settings \u2192 My Fire TV \u2192 Developer options), then try again."
+            }
+        }.start()
+    }
+    Text("Fire TV doesn't let you choose a different home screen, so Shift uses a small accessibility helper: whenever Fire TV's home comes up \u2014 the Home button, turning the TV on, leaving an app \u2014 Shift opens instead. The helper only sees which app is in front, never what's on screen.", color = QuietText)
+    InfoLine("Home button opens", if (active) "Shift" else "Fire TV home")
+    DialogButton(
+        when { busy -> "Working\u2026"; active -> "Let Fire TV home come back"; else -> "Make the Home button open Shift" },
+        Modifier.focusRequesterIf(first, true),
+    ) { switch(!active) }
+    if (active) DialogButton("Open Fire TV home once") { HomeTakeover.openFireTvHome(context) }
+    message?.let { Text(it, color = Accent) }
+    Text("You may see Fire TV's home flash for a moment before Shift appears. Fire TV settings, profiles and Alexa still work as usual.", color = QuietText, style = MaterialTheme.typography.labelMedium)
+    if (settingUp) OnePressSetupDialog { ok -> settingUp = false; if (ok) switch(true) }
 }
