@@ -33,6 +33,16 @@ pub enum Item {
     Circles(Vec<Circle>, f32),
     /// A profile circle (not selectable) beside a button filling the rest of the line.
     FaceButton(Circle, f32, String, String),
+    /// A settings menu entry (MenuEntry): title, detail, then a chevron.
+    Entry(String, String, String),
+    /// A label and value (InfoLine), selectable so long pages scroll: label, value, id.
+    Info(String, String, String),
+    /// An accent heading (titleMedium), like "Built with".
+    Heading(String),
+    /// A card of label/value lines (Network's Card): title, lines.
+    Group(String, Vec<(String, String)>),
+    /// Buttons side by side at set widths (a page's action row): (label, id, width).
+    Fixed(Vec<(String, String, f32)>),
     /// A text box being typed into.
     Field(String, String),
     /// PIN dots: how many filled of 4.
@@ -60,6 +70,9 @@ pub enum Style {
     Page,
     /// Full screen, everything centered ("Who's watching?").
     Picker,
+    /// A full-width settings page (Advanced, Network, Controllers): 64dp/32dp padding. Breadcrumb
+    /// above the title, and an optional button at the top right (label, id).
+    Wide(String, Option<(String, String)>),
 }
 
 pub struct Sheet {
@@ -100,6 +113,14 @@ pub trait Screen {
     fn start(&self) -> Option<String> {
         None
     }
+    /// Where the highlight lands when the screen shows a different page.
+    fn focus_after(&self) -> Option<String> {
+        None
+    }
+    /// Whether Screen fit's white frame shows.
+    fn frame(&self) -> bool {
+        false
+    }
 }
 
 /// Runs `then` right away, or after the parental PIN when `needed` and a PIN is set (withPin).
@@ -114,6 +135,11 @@ pub fn with_pin(reason: &str, needed: bool, then: impl FnOnce() -> Flow + 'stati
 /// Settings and home changes: kids profiles need the PIN (guarded).
 pub fn guarded(reason: &str, then: impl FnOnce() -> Flow + 'static) -> Flow {
     with_pin(reason, settings::active().kids, then)
+}
+
+thread_local! {
+    /// The screen's width in dp, for wrapping text on wide pages.
+    pub static SCREEN_W: std::cell::Cell<f32> = const { std::cell::Cell::new(1280.0) };
 }
 
 /// An open sheet and its highlight, remembered by id so it stays put when labels change.
@@ -164,7 +190,14 @@ impl Open {
     }
 
     pub fn rebuild(&mut self) {
+        let before = self.sheet.as_ref().map(|s| s.title.clone());
         self.sheet = Some(self.screen.build());
+        // A new page: the highlight goes where the screen says.
+        if before.is_some() && before != self.sheet.as_ref().map(|s| s.title.clone()) {
+            if let Some(f) = self.screen.focus_after() {
+                self.sel = Some(f);
+            }
+        }
         // Keep the highlight on something that exists.
         let lines = self.lines();
         let ok = self.sel.as_ref().is_some_and(|s| lines.iter().any(|l| l.ids.contains(s)));
@@ -177,6 +210,7 @@ impl Open {
         match self.sheet.as_ref().map(|s| &s.style) {
             Some(Style::Panel) => 364.0,
             Some(Style::Dialog(w)) => w - 48.0,
+            Some(Style::Wide(..)) => SCREEN_W.with(|w| w.get()) - 128.0,
             _ => 640.0,
         }
     }
@@ -192,10 +226,14 @@ impl Open {
     fn lines(&self) -> Vec<Line> {
         let Some(sheet) = &self.sheet else { return vec![] };
         let mut out = Vec::new();
+        if let Style::Wide(_, Some((_, id))) = &sheet.style {
+            out.push(Line { ids: vec![id.clone()] });
+        }
         for it in &sheet.items {
             match it {
-                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) | Item::Card(_, _, _, _, id) => out.push(Line { ids: vec![id.clone()] }),
+                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) | Item::Card(_, _, _, _, id) | Item::Entry(_, _, id) | Item::Info(_, _, id) => out.push(Line { ids: vec![id.clone()] }),
                 Item::Row(bs) => out.push(Line { ids: bs.iter().map(|b| b.1.clone()).collect() }),
+                Item::Fixed(bs) => out.push(Line { ids: bs.iter().map(|b| b.1.clone()).collect() }),
                 Item::Circles(cs, size) => {
                     for l in self.circle_lines(cs, *size) {
                         out.push(Line { ids: l.iter().map(|c| c.id.clone()).collect() });
@@ -247,6 +285,7 @@ impl Open {
             Style::Dialog(w) => (1, w, 24.0, 10.0, 28.0),
             Style::Page => (2, 640.0, 40.0, 12.0, 44.0),
             Style::Picker => (3, 1000.0, 0.0, 40.0, 44.0),
+            Style::Wide(ref crumb, _) => (4, SCREEN_W.with(|w| w.get()) - 128.0, 32.0, 12.0, if crumb.is_empty() { 44.0 } else { 64.0 }),
         };
         let w = self.content_width();
         let mut y = pad + if sheet.title.is_empty() { 0.0 } else { title_h + gap };
@@ -274,6 +313,34 @@ impl Open {
                     i.buttons = ModelRc::new(VecModel::from(vec![SharedString::from(d.as_str())]));
                     i.warn = *dim;
                     i.sel = if *id == sel { 0 } else { -1 };
+                }, &mut y),
+                Item::Entry(t, d, id) => push(14, 66.0, &mut |i| {
+                    i.text = t.into();
+                    i.value = d.into();
+                    i.sel = if *id == sel { 0 } else { -1 };
+                }, &mut y),
+                Item::Info(l, v, id) => {
+                    let lines = lines_of(v, w - 280.0, 8.0).max(1.0);
+                    push(15, 8.0 + 24.0 * lines, &mut |i| {
+                        i.text = l.into();
+                        i.value = v.into();
+                        i.sel = if *id == sel { 0 } else { -1 };
+                    }, &mut y)
+                }
+                Item::Heading(t) => push(16, 36.0, &mut |i| i.text = t.into(), &mut y),
+                Item::Group(t, lines) => {
+                    let n: f32 = lines.iter().map(|(_, v)| lines_of(v, w - 280.0, 8.0).max(1.0)).sum();
+                    push(17, 20.0 + 24.0 + 8.0 + n * 24.0 + 8.0 * (lines.len().saturating_sub(1)) as f32 + 20.0, &mut |i| {
+                        i.text = t.into();
+                        i.buttons = ModelRc::new(VecModel::from(lines.iter().map(|l| SharedString::from(l.0.as_str())).collect::<Vec<_>>()));
+                        i.avatars = ModelRc::new(VecModel::from(lines.iter().map(|l| Av { label: l.1.as_str().into(), ..Default::default() }).collect::<Vec<_>>()));
+                    }, &mut y)
+                }
+                Item::Fixed(bs) => push(1, 40.0, &mut |i| {
+                    i.buttons = ModelRc::new(VecModel::from(bs.iter().map(|b| SharedString::from(b.0.as_str())).collect::<Vec<_>>()));
+                    i.widths = ModelRc::new(VecModel::from(bs.iter().map(|b| b.2).collect::<Vec<_>>()));
+                    i.sel = bs.iter().position(|b| b.1 == sel).map(|p| p as i32).unwrap_or(-1);
+                    i.centered = true;
                 }, &mut y),
                 Item::Note(t) => push(6, 16.0 * lines_of(t, w, 6.2), &mut |i| i.text = t.into(), &mut y),
                 Item::Alert(t) => push(7, 20.0 * lines_of(t, w, 7.0), &mut |i| i.text = t.into(), &mut y),
@@ -326,6 +393,26 @@ impl Open {
                 }, &mut y),
             }
         }
+        if let Style::Wide(crumb, Some((label, id))) = &sheet.style {
+            let it = SheetItem {
+                kind: 19,
+                y: pad + (title_h - 40.0) / 2.0,
+                h: 40.0,
+                buttons: ModelRc::new(VecModel::from(vec![SharedString::from(label.as_str())])),
+                sel: if *id == sel { 0 } else { -1 },
+                text: crumb.as_str().into(),
+                ..Default::default()
+            };
+            if it.sel == 0 {
+                sel_y = 0.0;
+                sel_h = 40.0;
+            }
+            items.push(it);
+        }
+        let crumb = match &sheet.style {
+            Style::Wide(c, _) => c.clone(),
+            _ => String::new(),
+        };
         let height = y - gap + pad;
         SheetModel {
             style,
@@ -335,6 +422,7 @@ impl Open {
             items: ModelRc::new(VecModel::from(items)),
             sel_y,
             sel_h,
+            crumb: crumb.into(),
         }
     }
 }

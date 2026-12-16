@@ -1,6 +1,7 @@
 //! shift-shell: Shift's interface on Linux, laid out like Shift on Fire TV. Runs on top of
 //! shift-display, which shows it whenever Home is pressed. Apps and players open full screen in front.
 
+mod advanced;
 mod crypto;
 mod data;
 mod editor;
@@ -21,6 +22,18 @@ slint::slint! {
 }
 
 const TABS: [&str; 7] = ["Home", "Movies", "Shows", "Music", "Live TV", "Games", "Apps"];
+
+/// The tabs shown: Home always, then those not hidden in Advanced → Customization → Tabs.
+fn visible_tabs() -> Vec<usize> {
+    let hidden = settings::get("hidden_tabs").unwrap_or_default();
+    let hidden: Vec<&str> = hidden.split(',').collect();
+    (0..TABS.len()).filter(|i| *i == 0 || !hidden.contains(&TABS[*i])).collect()
+}
+
+/// A tab's place in the top bar (1 is the first tab, after the profile circle).
+fn top_of(tab: usize) -> usize {
+    visible_tabs().iter().position(|t| *t == tab).map(|p| p + 1).unwrap_or(1)
+}
 
 /// What choosing a tile does.
 #[derive(Clone)]
@@ -45,7 +58,7 @@ pub struct Row {
 /// Where the highlight is.
 #[derive(Clone, Copy, PartialEq)]
 enum Focus {
-    /// 0 profile, 1..=TABS tabs, TABS+1 gear.
+    /// 0 profile, then the shown tabs, then the gear.
     Top(usize),
     Header,
     Rows(usize, usize),
@@ -270,7 +283,12 @@ fn render(ui: &Shell, st: &State, message: &str) {
         .collect();
     ui.set_rows(ModelRc::new(VecModel::from(model)));
     ui.set_message(if st.rows.is_empty() { message.into() } else { SharedString::default() });
-    ui.set_tab(st.tab as i32);
+    let shown = visible_tabs();
+    ui.set_tabs(ModelRc::new(VecModel::from(shown.iter().map(|t| SharedString::from(TABS[*t])).collect::<Vec<_>>())));
+    ui.set_tab(shown.iter().position(|t| *t == st.tab).unwrap_or(0) as i32);
+    sheet::SCREEN_W.with(|c| c.set(if w > 0.0 { w } else { 1280.0 }));
+    // Screen fit: space kept free at the sides for TVs that crop the picture.
+    ui.set_margin(settings::get("screen_margin").and_then(|v| v.parse::<f32>().ok()).unwrap_or(48.0));
     let (hb, hn) = header_for(st.tab);
     ui.set_header_button(hb.as_str().into());
     ui.set_header_note(hn.into());
@@ -378,8 +396,13 @@ fn update_focus(ui: &Shell, st: &State) {
     let scroll: f32 = if scroll_row > 0 { rows_top(st, false) + st.rows[..scroll_row as usize].iter().map(row_height).sum::<f32>() } else { 0.0 };
     ui.set_scroll(scroll);
     // Sheets, bottom to top; and the profile circle in the top bar.
-    let models: Vec<SheetModel> = st.sheets.iter().enumerate().map(|(i, o)| o.model(i + 1 == st.sheets.len())).collect();
+    let mut models: Vec<SheetModel> = st.sheets.iter().enumerate().map(|(i, o)| o.model(i + 1 == st.sheets.len())).collect();
+    // A full-screen page hides what's under it (Fire TV closes Quick settings while one is open).
+    if let Some(p) = models.iter().rposition(|m| m.style >= 2) {
+        models.drain(..p);
+    }
     ui.set_sheets(ModelRc::new(VecModel::from(models)));
+    ui.set_fit_frame(st.sheets.last().is_some_and(|o| o.screen.frame()));
     ui.set_typing(matches!(st.focus, Focus::Rename(_)) || (st.focus == Focus::Sheet && st.sheets.last().is_some_and(|o| o.screen.typing())));
     let me = settings::active();
     ui.set_avatar(me.face().into());
@@ -434,7 +457,6 @@ fn typed(s: &str) -> Option<&str> {
 fn main() -> Result<(), slint::PlatformError> {
     let ui = Shell::new()?;
     ui.window().set_fullscreen(true);
-    ui.set_tabs(ModelRc::new(VecModel::from(TABS.iter().map(|t| SharedString::from(*t)).collect::<Vec<_>>())));
 
     let (rows, msg) = rows_for(0);
     let st = Rc::new(RefCell::new(State {
@@ -463,7 +485,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let ui = ui_w.unwrap();
         let mut st = st2.borrow_mut();
         let st = &mut *st;
-        let gear = TABS.len() + 1;
+        let shown = visible_tabs();
+        let gear = shown.len() + 1;
         let mut reload = false;
         let focus = st.focus;
         // Backspace erases while typing a name; everywhere else it's Back.
@@ -472,6 +495,14 @@ fn main() -> Result<(), slint::PlatformError> {
             ("erase", _) => "back",
             (k, _) => k,
         };
+        if let Ok(mut last) = advanced::LAST_KEY.lock() {
+            *last = match k {
+                "ok" => "OK".into(),
+                "hold" => "OK (held)".into(),
+                "back" | "erase" => "Back".into(),
+                other => other.strip_prefix("char:").map(|c| c.to_string()).unwrap_or_else(|| other[..1].to_uppercase() + &other[1..]),
+            };
+        }
         match k {
             "up" | "down" | "left" | "right" => sounds::play(sounds::Sound::Move),
             "ok" | "hold" => sounds::play(sounds::Sound::Select),
@@ -499,7 +530,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             (Focus::Top(i), "ok") if i > 0 && i < gear && !st.rows.is_empty() => Focus::Rows(0, 0),
             (Focus::Top(_), _) => focus,
-            (Focus::Header, "up") | (Focus::Header, "back") => Focus::Top(st.tab + 1),
+            (Focus::Header, "up") | (Focus::Header, "back") => Focus::Top(top_of(st.tab)),
             (Focus::Header, "down") if !st.rows.is_empty() => Focus::Rows(0, 0),
             (Focus::Header, "ok") if st.tab == 6 => Focus::Hidden(0),
             (Focus::Header, _) => focus,
@@ -513,7 +544,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     Some(a) => {
                         data::set_hidden(&a.id, false);
                         reload = true;
-                        if hidden.len() > 1 { Focus::Hidden(i.min(hidden.len() - 2)) } else { Focus::Top(st.tab + 1) }
+                        if hidden.len() > 1 { Focus::Hidden(i.min(hidden.len() - 2)) } else { Focus::Top(top_of(st.tab)) }
                     }
                     None => Focus::Header,
                 }
@@ -653,10 +684,10 @@ fn main() -> Result<(), slint::PlatformError> {
             (Focus::Rows(r, c), "left") => Focus::Rows(r, c.saturating_sub(1)),
             (Focus::Rows(r, c), "right") => Focus::Rows(r, (c + 1).min(st.rows[r].tiles.len().saturating_sub(1))),
             (Focus::Rows(0, _), "up") if !header_for(st.tab).0.is_empty() => Focus::Header,
-            (Focus::Rows(0, _), "up") => Focus::Top(st.tab + 1),
+            (Focus::Rows(0, _), "up") => Focus::Top(top_of(st.tab)),
             (Focus::Rows(r, c), "up") => Focus::Rows(r - 1, c.min(st.rows[r - 1].tiles.len().saturating_sub(1))),
             (Focus::Rows(r, c), "down") if r + 1 < st.rows.len() => Focus::Rows(r + 1, c.min(st.rows[r + 1].tiles.len().saturating_sub(1))),
-            (Focus::Rows(_, _), "back") => Focus::Top(st.tab + 1),
+            (Focus::Rows(_, _), "back") => Focus::Top(top_of(st.tab)),
             (Focus::Rows(_, _), "ok") => match tile_at(st, focus) {
                 Some(Act::Folder(f)) => {
                     st.folder = Some(f);
@@ -696,12 +727,16 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         };
         if let Focus::Top(i) = st.focus {
-            if i >= 1 && i <= TABS.len() && i - 1 != st.tab {
-                st.tab = i - 1;
+            if i >= 1 && i < gear && shown[i - 1] != st.tab {
+                st.tab = shown[i - 1];
                 reload = true;
             }
         }
         if reload {
+            // A hidden tab can't stay open.
+            if !visible_tabs().contains(&st.tab) {
+                st.tab = 0;
+            }
             let (rows, msg) = rows_for(st.tab);
             st.rows = rows;
             // Keep the highlight on something that still exists.
@@ -713,8 +748,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 Some((r, c.min(rows[r].tiles.len().saturating_sub(1))))
             };
             let fix = |f: Focus, rows: &Vec<Row>, tab: usize| match f {
-                Focus::Rows(r, c) => clamp(r, c, rows).map(|(r, c)| Focus::Rows(r, c)).unwrap_or(Focus::Top(tab + 1)),
-                Focus::Moving(r, c) => clamp(r, c, rows).map(|(r, c)| Focus::Moving(r, c)).unwrap_or(Focus::Top(tab + 1)),
+                Focus::Rows(r, c) => clamp(r, c, rows).map(|(r, c)| Focus::Rows(r, c)).unwrap_or(Focus::Top(top_of(tab))),
+                Focus::Moving(r, c) => clamp(r, c, rows).map(|(r, c)| Focus::Moving(r, c)).unwrap_or(Focus::Top(top_of(tab))),
                 f => f,
             };
             // An open folder shows its new contents; once it's empty or gone, it closes.

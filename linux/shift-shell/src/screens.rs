@@ -151,6 +151,7 @@ impl Screen for QuickSettings {
                 let _ = std::process::Command::new("systemctl").arg("poweroff").spawn();
                 Flow::Stay
             }),
+            "advanced" => guarded("Enter the PIN to open Advanced settings", || Flow::Push(Box::new(crate::advanced::Advanced::default()))),
             "editor" => guarded("Enter the PIN to edit the home screen", || Flow::Replace(Box::new(crate::editor::HomeEditor::default()))),
             "close" => Flow::Close,
             other => self.soon(other),
