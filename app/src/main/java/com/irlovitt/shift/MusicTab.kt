@@ -190,8 +190,13 @@ internal fun AddShareFlow(onDone: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     when (step) {
-        0 -> NameDialog("Computer or NAS address (like 192.168.8.20 or MYPC)", "", onDone = { host = it.trim().trimStart('\\', '/'); step = 1 }, onDismiss = onDone)
-        1 -> NameDialog("Shared folder (like Music or Media/Music)", "Music", onDone = { folder = it.trim().trim('/', '\\'); step = 2 }, onDismiss = onDone)
+        0 -> NameDialog("Computer or NAS address (like 192.168.8.20), or a full path like \\\\192.168.8.20\\Media\\Movies", "", onDone = {
+            // A full path (\\host\share\sub or smb://host/share/sub) answers the folder question too.
+            val parts = it.trim().removePrefix("smb://").replace('\\', '/').trim('/').split('/').filter { p -> p.isNotBlank() }
+            host = parts.firstOrNull().orEmpty()
+            if (parts.size > 1) { folder = parts.drop(1).joinToString("/"); step = 2 } else step = 1
+        }, onDismiss = onDone)
+        1 -> NameDialog("Shared folder, with subfolders if you like (Media or Media/Movies/4K)", "", onDone = { folder = it.trim().trim('/', '\\'); step = 2 }, onDismiss = onDone)
         2 -> NameDialog("User name (leave blank for guest)", "", onDone = { user = it.trim(); step = if (user.isBlank()) 4 else 3 }, onDismiss = onDone)
         3, 4 -> {
             if (step == 3) NameDialog("Password", "", onDone = { pw ->
