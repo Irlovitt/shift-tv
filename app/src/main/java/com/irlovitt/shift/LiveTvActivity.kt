@@ -74,6 +74,8 @@ class LiveTvActivity : ComponentActivity() {
     }
 
     private fun tune(inputId: String, channelId: Long, name: String) {
+        History.record(this, "antenna:$channelId", "antenna", name.ifBlank { "Antenna channel" }, "Antenna", null,
+            org.json.JSONObject().put("id", channelId).put("input", inputId).put("name", name))
         runCatching { tv.tune(inputId, TvContract.buildChannelUri(channelId)) }.onFailure { fallBack() }
         if (name.isNotEmpty()) showBanner(name)
     }

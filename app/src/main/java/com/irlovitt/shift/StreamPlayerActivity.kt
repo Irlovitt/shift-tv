@@ -60,6 +60,8 @@ class StreamPlayerActivity : ComponentActivity() {
 
     private fun play() {
         val c = lineup[index]
+        History.record(this, "tv:" + c.stream, "tv", c.name, c.source, c.logoUrl,
+            org.json.JSONObject().put("stream", c.stream).put("name", c.name).put("number", c.number).put("source", c.source).put("id", c.id).put("logo", c.logoUrl.orEmpty()))
         player.setMediaItem(freeTvItem(c.stream ?: return))
         player.prepare()
         player.playWhenReady = true

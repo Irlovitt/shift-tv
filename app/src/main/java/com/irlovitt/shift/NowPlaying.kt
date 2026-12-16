@@ -86,6 +86,8 @@ object NowPlaying {
         stations = row; index = at; kind = Kind.Radio
         val s = row[at]
         title = s.name; subtitle = s.detail
+        History.record(context, "radio:" + s.id, "radio", s.name, s.source, s.logo,
+            org.json.JSONObject().put("id", s.id).put("name", s.name).put("stream", s.stream).put("logo", s.logo.orEmpty()).put("detail", s.detail).put("source", s.source).put("fallback", s.fallback.orEmpty()))
         triedFallback = false
         status = "Connecting\u2026"
         val p = player(context)
@@ -114,6 +116,9 @@ object NowPlaying {
 
     fun playTracks(context: Context, list: List<Track>, at: Int) {
         tracks = list; index = at; kind = Kind.Tracks
+        val album = list.firstOrNull()?.album.orEmpty()
+        History.record(context, "album:" + album + list.firstOrNull()?.uri, "album", album.ifBlank { "Music" }, "${list.size} songs", null,
+            org.json.JSONObject().put("tracks", org.json.JSONArray().apply { list.take(300).forEach { put(org.json.JSONObject().put("t", it.title).put("u", it.uri).put("a", it.album)) } }))
         title = list[at].title; subtitle = list[at].album
         val p = player(context)
         p.setMediaItems(list.map { MediaItem.Builder().setUri(it.uri).setMediaId(it.uri).build() }, at, 0)

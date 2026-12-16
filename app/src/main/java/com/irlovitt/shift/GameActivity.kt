@@ -142,6 +142,8 @@ class GameActivity : ComponentActivity() {
     private fun safeName() = game.title.replace(Regex("[^A-Za-z0-9 ._()-]"), "_")
 
     private fun startGame(core: File, rom: Rom) {
+        History.record(this, "game:" + game.path, "game", GameLibrary.cleanTitle(game.title), game.console.label, null,
+            org.json.JSONObject().put("path", game.path).put("console", game.console.name).put("title", game.title))
         val data = GLRetroViewData(this).apply {
             coreFilePath = core.absolutePath
             when (rom) {

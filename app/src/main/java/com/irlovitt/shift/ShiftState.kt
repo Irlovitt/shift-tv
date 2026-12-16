@@ -33,6 +33,8 @@ class ShiftState(private val store: Store) {
     var controllersOpen by mutableStateOf(false)
     var dataOpen by mutableStateOf(false)
     var advancedOpen by mutableStateOf(false)
+    /** Bumped when Shift comes back to the front, so Home picks up new Continue items. */
+    var homeRefresh by mutableStateOf(0)
     /** Tabs the viewer chose to hide (by name); Home always shows. */
     var hiddenTabs by mutableStateOf(store.hiddenTabs())
         private set

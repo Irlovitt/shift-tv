@@ -66,7 +66,12 @@ class VideoPlayerActivity : ComponentActivity() {
             val pos = player.currentPosition
             val dur = player.duration
             // Near the end counts as watched.
-            Movies.saveResume(this, uri, if (dur > 0 && pos > dur - 120_000) 0 else pos)
+            val done = dur > 0 && pos > dur - 120_000
+            Movies.saveResume(this, uri, if (done) 0 else pos)
+            val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { android.net.Uri.parse(uri).lastPathSegment.orEmpty() }
+            if (done || pos < 60_000) History.forget(this, "movie:$uri")
+            else History.record(this, "movie:$uri", "movie", title, "${pos / 60_000} min in", intent.getStringExtra(EXTRA_ART),
+                org.json.JSONObject().put("uri", uri).put("title", title))
             player.release()
         }
         if (!isFinishing) finish()
@@ -75,10 +80,13 @@ class VideoPlayerActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_URI = "uri"
         private const val EXTRA_FROM_START = "from_start"
+        private const val EXTRA_TITLE = "title"
+        private const val EXTRA_ART = "art"
 
-        fun start(context: Context, uri: String, fromStart: Boolean = false) {
+        fun start(context: Context, uri: String, fromStart: Boolean = false, title: String = "", art: String? = null) {
             context.startActivity(
                 Intent(context, VideoPlayerActivity::class.java).putExtra(EXTRA_URI, uri).putExtra(EXTRA_FROM_START, fromStart)
+                    .putExtra(EXTRA_TITLE, title).putExtra(EXTRA_ART, art)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }

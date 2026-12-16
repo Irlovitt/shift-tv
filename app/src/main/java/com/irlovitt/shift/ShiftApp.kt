@@ -347,6 +347,7 @@ private fun HomeSection(
         if (actions.movingId != null) {
             Text("Moving: press left or right, then OK to drop", color = QuietText)
         }
+        HomeMediaRows(state.homeRefresh)
         layout.rows.filter { it.visible }.forEach { row ->
             val rowEntries = when (row.id) {
                 "pinned" -> pinned

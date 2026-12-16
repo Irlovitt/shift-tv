@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeCount++
+        state.homeRefresh++
     }
 
     /** Set when Menu was held long enough to open the Home editor, so its release doesn't also open the panel. */
@@ -91,7 +92,7 @@ class MainActivity : ComponentActivity() {
                 super@MainActivity.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, keyCode, 0))
                 steps++
                 // A short pause lets long rows load the next tiles as focus moves.
-                sweepHandler.postDelayed(this, 12)
+                sweepHandler.postDelayed(this, 8)
             }
         }
         sweepHandler.post(step)
@@ -103,7 +104,7 @@ class MainActivity : ComponentActivity() {
         ) {
             if (sweeping) { sweeping = false; return true } // any press stops a run in progress
             val now = android.os.SystemClock.uptimeMillis()
-            val double = event.keyCode == lastSideKey && now - lastSideTime < 350
+            val double = event.keyCode == lastSideKey && now - lastSideTime < 250
             lastSideKey = event.keyCode; lastSideTime = now
             if (double) {
                 lastSideTime = 0

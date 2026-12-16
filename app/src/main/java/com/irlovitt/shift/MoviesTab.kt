@@ -141,10 +141,10 @@ private fun MovieDetails(m: Movie, onClose: () -> Unit) {
                 info?.year?.let { Text(it, color = Accent, style = MaterialTheme.typography.titleMedium) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (resume > 0) {
-                        DialogButton("Resume (${resume / 60_000} min in)", Modifier.width(260.dp).focusRequesterIf(play, true)) { onClose(); VideoPlayerActivity.start(context, m.file.uri) }
-                        DialogButton("Start over", Modifier.width(180.dp)) { onClose(); VideoPlayerActivity.start(context, m.file.uri, fromStart = true) }
+                        DialogButton("Resume (${resume / 60_000} min in)", Modifier.width(260.dp).focusRequesterIf(play, true)) { onClose(); VideoPlayerActivity.start(context, m.file.uri, title = m.name, art = info?.posterUrl) }
+                        DialogButton("Start over", Modifier.width(180.dp)) { onClose(); VideoPlayerActivity.start(context, m.file.uri, fromStart = true, title = m.name, art = info?.posterUrl) }
                     } else {
-                        DialogButton("Play", Modifier.width(200.dp).focusRequesterIf(play, true)) { onClose(); VideoPlayerActivity.start(context, m.file.uri) }
+                        DialogButton("Play", Modifier.width(200.dp).focusRequesterIf(play, true)) { onClose(); VideoPlayerActivity.start(context, m.file.uri, title = m.name, art = info?.posterUrl) }
                     }
                     DialogButton("Back", Modifier.width(140.dp)) { onClose() }
                 }
