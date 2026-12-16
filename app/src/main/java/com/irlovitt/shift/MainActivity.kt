@@ -69,7 +69,45 @@ class MainActivity : ComponentActivity() {
      * The remote's Settings and Menu buttons open the quick panel, when Fire OS passes them to Shift.
      * Holding Menu opens the Home screen editor.
      */
+    // Double-tap Left or Right: run to the start or end of the row.
+    private var lastSideKey = 0
+    private var lastSideTime = 0L
+    private var sweeping = false
+    private val sweepHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun sweep(keyCode: Int) {
+        sweeping = true
+        var steps = 0
+        val step = object : Runnable {
+            override fun run() {
+                if (steps >= 80 || !sweeping) { sweeping = false; return }
+                val t = android.os.SystemClock.uptimeMillis()
+                super@MainActivity.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, keyCode, 0))
+                super@MainActivity.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, keyCode, 0))
+                steps++
+                // A short pause lets long rows load the next tiles as focus moves.
+                sweepHandler.postDelayed(this, 12)
+            }
+        }
+        sweepHandler.post(step)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+        ) {
+            if (sweeping) { sweeping = false; return true } // any press stops a run in progress
+            val now = android.os.SystemClock.uptimeMillis()
+            val double = event.keyCode == lastSideKey && now - lastSideTime < 350
+            lastSideKey = event.keyCode; lastSideTime = now
+            if (double) {
+                lastSideTime = 0
+                if (state.navSounds) sounds?.playSelect()
+                sweep(event.keyCode)
+                return true
+            }
+        }
+        if (sweeping) return super.dispatchKeyEvent(event)
         if (state.navSounds && event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,

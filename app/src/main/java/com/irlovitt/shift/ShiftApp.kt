@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -642,30 +643,132 @@ private fun NowPlayingPill() {
     }
 }
 
-/** Quick panel → Advanced settings: which tabs show, and Data and storage. */
+/** Quick panel → Advanced settings: a menu of Customization, Data and storage, and About pages. */
 @Composable
 private fun AdvancedScreen(state: ShiftState) {
-    BackHandler { state.advancedOpen = false }
-    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    val context = LocalContext.current
+    // The page shown; Back goes up one level.
+    var page by remember { mutableStateOf("menu") }
+    BackHandler {
+        page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; "menu" }; else -> "menu" }
+    }
+    val first = remember(page) { androidx.compose.ui.focus.FocusRequester() }
+    val title = when (page) {
+        "custom" -> "Customization"; "tabs" -> "Tabs"; "tv" -> "About this TV"; "shift" -> "About Shift"; else -> "Advanced settings"
+    }
     Box(Modifier.fillMaxSize().trapFocus().background(Color(0xF7101418)).padding(horizontal = 64.dp, vertical = 32.dp)) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Advanced settings", style = MaterialTheme.typography.displaySmall, color = Color.White, modifier = Modifier.weight(1f))
-                DialogButton("Done", Modifier.width(140.dp).focusRequesterIf(first, true)) { state.advancedOpen = false }
+                Column(Modifier.weight(1f)) {
+                    if (page != "menu") Text("Advanced settings" + if (page == "tabs") "  \u203A  Customization" else "", color = QuietText, style = MaterialTheme.typography.labelLarge)
+                    Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
+                }
+                DialogButton(if (page == "menu") "Done" else "Back", Modifier.width(140.dp)) {
+                    page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; "menu" }; else -> "menu" }
+                }
             }
-            Text("Tabs", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            Text("Hide what you don't use. Hidden tabs keep their settings and come back as they were.", color = QuietText)
-            Section.entries.filter { it != Section.Home }.forEach { sec ->
-                val hidden = sec.name in state.hiddenTabs
-                DialogButton("${sec.title}: ${if (hidden) "Hidden" else "Shown"}") { state.setTabHidden(sec.name, !hidden) }
+            when (page) {
+                "menu" -> {
+                    MenuEntry("Customization", "Choose which tabs show", Modifier.focusRequesterIf(first, true)) { page = "custom" }
+                    MenuEntry("Data and storage", "Saved lists, guides and pictures for Live TV, Music and Games; clear and limits") {
+                        state.advancedOpen = false; state.dataOpen = true
+                    }
+                    MenuEntry("About this TV", "Model, software versions, memory and storage") { page = "tv" }
+                    MenuEntry("About Shift", "Version, license, and the projects and services Shift uses") { page = "shift" }
+                }
+                "custom" -> {
+                    MenuEntry("Tabs", "${Section.entries.size - 1 - state.hiddenTabs.size} of ${Section.entries.size - 1} shown", Modifier.focusRequesterIf(first, true)) { page = "tabs" }
+                }
+                "tabs" -> {
+                    Text("Hide what you don't use. Hidden tabs keep their settings and come back as they were. Home always shows.", color = QuietText)
+                    Section.entries.filter { it != Section.Home }.forEachIndexed { i, sec ->
+                        val hidden = sec.name in state.hiddenTabs
+                        DialogButton("${sec.title}: ${if (hidden) "Hidden" else "Shown"}", Modifier.focusRequesterIf(first, i == 0)) { state.setTabHidden(sec.name, !hidden) }
+                    }
+                }
+                "tv" -> AboutTv(context, first)
+                "shift" -> AboutShift(context, first)
             }
-            Text("Data and storage", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-            Text("Saved channel lists, guides, station lists and artwork for Live TV, Music and Games: sizes, clear and refresh, and cache limits.", color = QuietText)
-            DialogButton("Open Data and storage") { state.advancedOpen = false; state.dataOpen = true }
         }
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    androidx.compose.runtime.LaunchedEffect(page) { runCatching { first.requestFocus() } }
+}
+
+@Composable
+private fun MenuEntry(title: String, detail: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1B222A), focusedContainerColor = Color(0xFF2B3A4E)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(detail, color = QuietText, style = MaterialTheme.typography.bodySmall)
+            }
+            Text("\u203A", color = QuietText, style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(label, color = QuietText, modifier = Modifier.width(260.dp))
+        Text(value, color = Color.White)
+    }
+}
+
+private fun sysProp(name: String): String? = runCatching {
+    Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, name) as String
+}.getOrNull()?.ifBlank { null }
+
+@Composable
+private fun AboutTv(context: android.content.Context, first: androidx.compose.ui.focus.FocusRequester) {
+    val am = context.getSystemService(android.app.ActivityManager::class.java)
+    val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+    val stat = android.os.StatFs(context.filesDir.path)
+    val mode = (context as? android.app.Activity)?.windowManager?.defaultDisplay?.mode
+    Box(Modifier.focusRequesterIf(first, true).focusable())
+    InfoLine("Model", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+    InfoLine("Fire OS", sysProp("ro.build.version.name") ?: sysProp("ro.build.mktg.fireos") ?: "Not reported")
+    InfoLine("Android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+    InfoLine("Software build", android.os.Build.DISPLAY)
+    InfoLine("Security update", android.os.Build.VERSION.SECURITY_PATCH)
+    if (android.os.Build.VERSION.SDK_INT >= 31) InfoLine("Chip", "${android.os.Build.SOC_MANUFACTURER} ${android.os.Build.SOC_MODEL}")
+    InfoLine("Processor cores", Runtime.getRuntime().availableProcessors().toString())
+    InfoLine("Memory", "${formatBytes(mem.availMem)} free of ${formatBytes(mem.totalMem)}")
+    InfoLine("Storage", "${formatBytes(stat.availableBytes)} free of ${formatBytes(stat.totalBytes)}")
+    mode?.let { InfoLine("Screen", "${it.physicalWidth} \u00d7 ${it.physicalHeight} at ${it.refreshRate.toInt()} Hz") }
+}
+
+@Composable
+private fun AboutShift(context: android.content.Context, first: androidx.compose.ui.focus.FocusRequester) {
+    Box(Modifier.focusRequesterIf(first, true).focusable())
+    InfoLine("Version", "Build ${Updater.installedVersionCode(context)}")
+    InfoLine("Published by", "Irlovitt \u00b7 github.com/Irlovitt/shift-tv")
+    InfoLine("License", "GNU GPL v3 (free and open source)")
+    InfoLine("Privacy", "No ads, no analytics, no accounts; settings stay on this TV")
+    Text("Built with", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+    listOf(
+        "LibretroDroid (GPLv3) and Lemuroid's emulator cores" to "Games",
+        "Moonlight streaming core (GPLv3)" to "Stream from your PC",
+        "AndroidX Media3 (Apache 2.0)" to "Video, TV and music playback",
+        "smbj (Apache 2.0)" to "Network shares",
+        "dadb (Apache 2.0)" to "One-press setup and installs",
+        "Jetpack Compose for TV (Apache 2.0)" to "The interface",
+    ).forEach { (k, v) -> InfoLine(v, k) }
+    Text("Information from", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+    listOf(
+        "Game pictures" to "libretro-thumbnails",
+        "Game descriptions" to "Wikipedia (CC BY-SA 4.0)",
+        "Radio stations" to "Radio Browser and SomaFM",
+        "Free TV channels and guides" to "Pluto TV, Samsung TV Plus, Plex, Roku and others via community lists (i.mjh.nz, BuddyChewChew, Free-TV)",
+        "Updates" to "GitHub releases of this project",
+    ).forEach { (k, v) -> InfoLine(k, v) }
 }
