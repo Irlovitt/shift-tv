@@ -16,7 +16,7 @@ object Cores {
     private const val BASE = "https://github.com/Swordfish90/LemuroidCores/raw/$VERSION"
 
     /** PSP needs extra data files and isn't wired up yet; those games still go to RetroArch. */
-    fun builtIn(console: Console) = console != Console.PSP
+    fun builtIn(console: Console) = console.core.isNotEmpty() && console != Console.PSP
 
     private fun abi(): String =
         if (Process.is64Bit()) Build.SUPPORTED_64_BIT_ABIS.first() else Build.SUPPORTED_32_BIT_ABIS.first()

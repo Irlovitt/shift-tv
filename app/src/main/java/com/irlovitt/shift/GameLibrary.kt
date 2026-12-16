@@ -53,7 +53,14 @@ enum class Console(
     PSP("PSP", "ppsspp", "Sony - PlayStation Portable (PPSSPP)", "Sony - PlayStation Portable",
         listOf("psp"), listOf("cso")),
     Arcade("Arcade", "fbneo", "Arcade (FinalBurn Neo)", "FBNeo - Arcade Games",
-        listOf("arcade", "fbneo", "mame", "neogeo"), emptyList());
+        listOf("arcade", "fbneo", "mame", "neogeo"), emptyList()),
+    // Consoles too demanding for Shift's built-in emulation: play them with an emulator app you add.
+    DS("Nintendo DS", "", "", "Nintendo - Nintendo DS", listOf("nds", "ds", "nintendods"), listOf("nds")),
+    Saturn("Saturn", "", "", "Sega - Saturn", listOf("saturn", "segasaturn"), emptyList()),
+    Dreamcast("Dreamcast", "", "", "Sega - Dreamcast", listOf("dreamcast", "dc"), listOf("gdi", "cdi")),
+    PS2("PlayStation 2", "", "", "Sony - PlayStation 2", listOf("ps2", "playstation2"), listOf("cso")),
+    GameCube("GameCube", "", "", "Nintendo - GameCube", listOf("gc", "gamecube", "ngc"), listOf("gcm", "ciso", "rvz")),
+    Wii("Wii", "", "", "Nintendo - Wii", listOf("wii"), listOf("wbfs", "wad", "rvz"));
 
     companion object {
         /** File types a console folder may hold even though they're shared between consoles. */
@@ -168,6 +175,7 @@ object GameLibrary {
     /** Starts the game straight in RetroArch with the right core; RetroArch's menu stays out of the way. */
     fun launch(context: Context, game: Game): Boolean {
         val pkg = retroArch(context) ?: return false
+        if (game.console.core.isEmpty()) return false
         if (game.path.startsWith("content://")) return false
         val intent = Intent(Intent.ACTION_MAIN)
             .setComponent(ComponentName(pkg, ACTIVITY))

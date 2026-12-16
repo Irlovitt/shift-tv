@@ -90,8 +90,10 @@ fun GamesTab(refreshKey: Int) {
 
     fun play(game: Game) {
         when {
+            CustomEmulators.get(context, game.console) != null -> if (!CustomEmulators.launch(context, game)) { message = "Couldn't start the emulator app for ${game.console.label}."; return }
             Cores.builtIn(game.console) -> GameActivity.start(context, game)
             retroArch != null -> if (!GameLibrary.launch(context, game)) { message = "Couldn't start RetroArch."; return }
+            game.console.core.isEmpty() -> { message = "${game.console.label} needs an emulator app. Open Emulators \u2192 Add an emulator app."; return }
             else -> { message = "${game.console.label} games aren't built into Shift yet. For now they need RetroArch installed."; return }
         }
         recent = (listOf(game.path) + recent.filter { it != game.path }).take(12)
@@ -258,6 +260,20 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
     var reload by remember { mutableIntStateOf(0) }
     val installed = remember(reload) { Cores.installed(context) }
     var confirm by remember { mutableStateOf<List<Console>?>(null) }
+    var addingFor by remember { mutableStateOf<String?>(null) }
+    var pickedConsole by remember { mutableStateOf<Console?>(null) }
+    if (addingFor == "console") ShiftDialog(title = "Which console?", onDismiss = { addingFor = null }, width = 560.dp) { f ->
+        Console.entries.forEachIndexed { i, c -> DialogButton(c.label, Modifier.focusRequesterIf(f, i == 0)) { pickedConsole = c; addingFor = "app" } }
+    }
+    if (addingFor == "app") {
+        val apps = remember { CustomEmulators.apps(context) }
+        ShiftDialog(title = "Emulator app for ${pickedConsole?.label}", onDismiss = { addingFor = null }, width = 560.dp) { f ->
+            Text("Install the emulator first (from the Apps tab's store or a download), then choose it here.", color = QuietText)
+            apps.forEachIndexed { i, a ->
+                DialogButton(a.second, Modifier.focusRequesterIf(f, i == 0)) { pickedConsole?.let { CustomEmulators.set(context, it, a.first) }; addingFor = null; reload++ }
+            }
+        }
+    }
     ShiftDialog(title = "Emulators", onDismiss = onClose, width = 620.dp) { focus ->
         Text(
             if (installed.isEmpty()) "No emulators downloaded yet. Each one downloads itself the first time you play that console."
@@ -269,6 +285,12 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
                 confirm = consoles
             }
         }
+        Text("Your own emulator apps", color = Accent, style = MaterialTheme.typography.labelLarge)
+        Text("Use an emulator app you've installed for a console, instead of Shift's built-in one. Shift opens your games straight in it.", color = QuietText)
+        CustomEmulators.all(context).forEach { (console, pkg) ->
+            DialogButton("${console.label}: ${CustomEmulators.appName(context, pkg)}  \u00b7  remove") { CustomEmulators.set(context, console, null); reload++ }
+        }
+        DialogButton("Add an emulator app") { addingFor = "console" }
         if (retroArch != null) {
             DialogButton("Uninstall RetroArch", Modifier.focusRequesterIf(focus, installed.isEmpty())) {
                 runCatching {

@@ -37,6 +37,8 @@ object ControllerMap {
         )
         Console.N64 -> listOf(b("A", R_B), b("B", R_Y), b("Z", R_L2), b("L", R_L), b("R", R_R), b("Start", R_START))
         Console.Arcade -> listOf(b("Button 1", R_B), b("Button 2", R_A), b("Button 3", R_Y), b("Button 4", R_X), b("Button 5", R_L), b("Button 6", R_R), b("Start", R_START), b("Coin", R_SELECT))
+        // Played in the viewer's own emulator app, which has its own control settings.
+        else -> emptyList()
     }
 
     private fun b(label: String, retro: Int) = ConsoleButton(label, retro)

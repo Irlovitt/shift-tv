@@ -116,7 +116,8 @@ private fun resume(context: Context, item: History.Item) {
     runCatching {
         when (item.kind) {
             "game" -> Console.entries.firstOrNull { it.name == d.optString("console") }?.let {
-                GameActivity.start(context, Game(d.optString("title"), d.optString("path"), it))
+                val g = Game(d.optString("title"), d.optString("path"), it)
+                if (CustomEmulators.get(context, it) != null) CustomEmulators.launch(context, g) else GameActivity.start(context, g)
             }
             "movie" -> VideoPlayerActivity.start(context, d.optString("uri"), title = d.optString("title"), art = item.art)
             "tv" -> {

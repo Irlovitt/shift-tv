@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Game files handed to emulator apps: the TV's storage and USB drives. -->
+    <external-path name="storage" path="." />
+    <root-path name="drives" path="/storage" />
+</paths>
