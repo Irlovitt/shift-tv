@@ -24,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -143,3 +145,40 @@ fun buttonRing() = androidx.tv.material3.ButtonDefaults.border(
 fun buttonGlow() = androidx.tv.material3.ButtonDefaults.glow(
     focusedGlow = androidx.tv.material3.Glow(elevationColor = Accent.copy(alpha = 0.7f), elevation = 12.dp),
 )
+
+/** Scrolls a list so the row holding the focus sits at the top, instead of leaving the row above half cut off. */
+@Composable
+fun Modifier.snapRowOnFocus(state: androidx.compose.foundation.lazy.LazyListState, key: Any): Modifier {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this.onFocusChanged { f ->
+        if (f.hasFocus) scope.launch {
+            state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { if (it.offset != 0) state.animateScrollToItem(it.index) }
+        }
+    }
+}
+
+/**
+ * How lists scroll to follow the highlight: keep it clear of the top edge (so a row's title shows)
+ * and the bottom edge, and move as little as possible otherwise.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun ShiftScrolling(content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val spec = remember(density) {
+        val lead = with(density) { 72.dp.toPx() }
+        val trail = with(density) { 40.dp.toPx() }
+        object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val room = containerSize - lead - trail
+                return when {
+                    size > room -> offset - lead
+                    offset < lead -> offset - lead
+                    offset + size > containerSize - trail -> offset + size - (containerSize - trail)
+                    else -> 0f
+                }
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec) { content() }
+}

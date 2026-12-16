@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
             this, screenOnReceiver, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED
         )
         setContent {
-            ShiftApp(state = state, refreshKey = resumeCount)
+            ShiftScrolling { ShiftApp(state = state, refreshKey = resumeCount) }
         }
     }
 

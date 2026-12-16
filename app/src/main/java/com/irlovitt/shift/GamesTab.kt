@@ -135,13 +135,15 @@ fun GamesTab(refreshKey: Int) {
             else -> {
                 val byPath = list.associateBy { it.path }
                 val recentGames = recent.mapNotNull { byPath[it] }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                    if (recentGames.isNotEmpty()) item { GameRow("Recently played", recentGames, tileHeight, first = true) { details = it } }
+                // Each row scrolls to the top when it's chosen, so no row is left half-hidden above it.
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 400.dp)) {
+                    if (recentGames.isNotEmpty()) item(key = "recent") { Box(Modifier.snapRowOnFocus(listState, "recent")) { GameRow("Recently played", recentGames, tileHeight, first = true) { details = it } } }
                     list.groupBy { it.console }.toSortedMap(compareBy { it.ordinal }).forEach { (console, consoleGames) ->
-                        item(key = console.name) { GameRow("${console.label}  \u00b7  ${consoleGames.size} game${if (consoleGames.size == 1) "" else "s"}", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }, tileHeight, first = recentGames.isEmpty() && console == list.minOf { it.console }) { details = it } }
+                        item(key = console.name) { Box(Modifier.snapRowOnFocus(listState, console.name)) { GameRow("${console.label}  \u00b7  ${consoleGames.size} game${if (consoleGames.size == 1) "" else "s"}", consoleGames.sortedBy { GameLibrary.cleanTitle(it.title).lowercase() }, tileHeight, first = recentGames.isEmpty() && console == list.minOf { it.console }) { details = it } } }
                     }
-                    item(key = "pc") { PcGamesRow() }
-                    item(key = "android") { AndroidGamesRow(androidGames) }
+                    item(key = "pc") { Box(Modifier.snapRowOnFocus(listState, "pc")) { PcGamesRow() } }
+                    item(key = "android") { Box(Modifier.snapRowOnFocus(listState, "android")) { AndroidGamesRow(androidGames) } }
                 }
             }
         }
