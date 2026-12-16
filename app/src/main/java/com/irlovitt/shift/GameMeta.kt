@@ -41,6 +41,12 @@ object GameMeta {
         Console.PS1 -> "PlayStation"
         Console.PSP -> "PSP"
         Console.Arcade -> "arcade"
+        Console.DS -> "Nintendo DS"
+        Console.Saturn -> "Sega Saturn"
+        Console.Dreamcast -> "Dreamcast"
+        Console.PS2 -> "PlayStation 2"
+        Console.GameCube -> "GameCube"
+        Console.Wii -> "Wii"
     }
 
     private fun key(game: Game) = (game.console.name + "_" + GameLibrary.cleanTitle(game.title)).replace(Regex("[^A-Za-z0-9._-]"), "_")
