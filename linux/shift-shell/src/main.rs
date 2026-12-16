@@ -3,9 +3,12 @@
 
 mod crypto;
 mod data;
+mod editor;
+mod layout;
 mod screens;
 mod settings;
 mod sheet;
+mod sounds;
 mod shiftapp;
 
 use std::{cell::RefCell, rc::Rc};
@@ -29,6 +32,8 @@ pub enum Act {
 }
 
 pub struct Row {
+    /// Which Home row this is ("pinned", "apps", "running"), whatever it's called.
+    pub key: String,
     pub title: String,
     /// 0 app tiles, 1 posters.
     pub kind: i32,
@@ -162,7 +167,7 @@ fn entry_id(a: &Act) -> Option<String> {
 fn options_for(st: &State) -> Vec<&'static str> {
     // Moving works in Your apps and the Apps tab, where your order shows.
     let movable = match st.back {
-        Focus::Rows(r, _) => (st.tab == 0 && st.rows.get(r).is_some_and(|row| row.title == "Your apps")) || st.tab == 6,
+        Focus::Rows(r, _) => (st.tab == 0 && st.rows.get(r).is_some_and(|row| row.key == "apps")) || st.tab == 6,
         _ => false,
     };
     let pin = |id: &str| if data::is_pinned(id) { "Unpin from Home" } else { "Pin to Home" };
@@ -226,7 +231,7 @@ fn row_height(r: &Row) -> f32 {
 /// Where the rows start: below Home's banner, or below a tab's setup button.
 fn rows_top(st: &State, message_shown: bool) -> f32 {
     let mut y = 0.0;
-    if st.tab == 0 {
+    if st.tab == 0 && layout::load().banner_on {
         y += 200.0 + 20.0;
     }
     if !header_for(st.tab).0.is_empty() {
@@ -269,7 +274,8 @@ fn render(ui: &Shell, st: &State, message: &str) {
     let (hb, hn) = header_for(st.tab);
     ui.set_header_button(hb.as_str().into());
     ui.set_header_note(hn.into());
-    ui.set_banner(st.tab == 0);
+    ui.set_banner(st.tab == 0 && layout::load().banner_on);
+    set_stats(ui);
     update_focus(ui, st);
 }
 
@@ -382,6 +388,12 @@ fn update_focus(ui: &Shell, st: &State) {
     ui.set_avatar_color(slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8));
 }
 
+/// "Stats on screen": the corner readout, when it's on.
+fn set_stats(ui: &Shell) {
+    let lines: Vec<SharedString> = if settings::flag("stats_overlay", false) { data::overlay_lines().into_iter().map(SharedString::from).collect() } else { vec![] };
+    ui.set_stats(ModelRc::new(VecModel::from(lines)));
+}
+
 fn open(st: &mut State, screen: Box<dyn sheet::Screen>) {
     let mut o = sheet::Open::new(screen);
     o.rebuild();
@@ -460,6 +472,12 @@ fn main() -> Result<(), slint::PlatformError> {
             ("erase", _) => "back",
             (k, _) => k,
         };
+        match k {
+            "up" | "down" | "left" | "right" => sounds::play(sounds::Sound::Move),
+            "ok" | "hold" => sounds::play(sounds::Sound::Select),
+            "back" => sounds::play(sounds::Sound::Back),
+            _ => {}
+        }
         let cols = folder_columns();
         let folder_len = st.folder.as_ref().map(|f| f.apps.len()).unwrap_or(0);
         st.focus = match (focus, k) {
@@ -726,6 +744,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let tick = move || {
             let ui = ui_w.unwrap();
             ui.set_clock(data::clock().into());
+            set_stats(&ui);
             let mut st = st.borrow_mut();
             if !st.sheets.is_empty() {
                 for o in &mut st.sheets {

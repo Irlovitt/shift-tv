@@ -13,6 +13,10 @@ pub enum Item {
     Section(String),
     /// White body text (bodyMedium).
     Text(String),
+    /// Quiet body text (bodyMedium in QuietText).
+    Quiet(String),
+    /// A settings card (RowCard): number, title, details, dimmed title, id.
+    Card(String, String, String, bool, String),
     /// Small quiet note (labelMedium).
     Note(String),
     /// Accent text, for errors and confirmations.
@@ -173,7 +177,7 @@ impl Open {
         match self.sheet.as_ref().map(|s| &s.style) {
             Some(Style::Panel) => 364.0,
             Some(Style::Dialog(w)) => w - 48.0,
-            _ => 760.0,
+            _ => 640.0,
         }
     }
 
@@ -190,7 +194,7 @@ impl Open {
         let mut out = Vec::new();
         for it in &sheet.items {
             match it {
-                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) => out.push(Line { ids: vec![id.clone()] }),
+                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) | Item::Card(_, _, _, _, id) => out.push(Line { ids: vec![id.clone()] }),
                 Item::Row(bs) => out.push(Line { ids: bs.iter().map(|b| b.1.clone()).collect() }),
                 Item::Circles(cs, size) => {
                     for l in self.circle_lines(cs, *size) {
@@ -241,7 +245,7 @@ impl Open {
         let (style, width, pad, gap, title_h) = match sheet.style {
             Style::Panel => (0, 420.0, 28.0, 12.0, 32.0),
             Style::Dialog(w) => (1, w, 24.0, 10.0, 28.0),
-            Style::Page => (2, 760.0 + 96.0, 48.0, 12.0, 44.0),
+            Style::Page => (2, 640.0, 40.0, 12.0, 44.0),
             Style::Picker => (3, 1000.0, 0.0, 40.0, 44.0),
         };
         let w = self.content_width();
@@ -263,6 +267,14 @@ impl Open {
             match it {
                 Item::Section(t) => push(0, 28.0, &mut |i| i.text = t.into(), &mut y),
                 Item::Text(t) => push(5, 20.0 * lines_of(t, w, 7.0), &mut |i| i.text = t.into(), &mut y),
+                Item::Quiet(t) => push(13, 20.0 * lines_of(t, w, 7.0), &mut |i| i.text = t.into(), &mut y),
+                Item::Card(n, t, d, dim, id) => push(12, 72.0, &mut |i| {
+                    i.value = n.into();
+                    i.text = t.into();
+                    i.buttons = ModelRc::new(VecModel::from(vec![SharedString::from(d.as_str())]));
+                    i.warn = *dim;
+                    i.sel = if *id == sel { 0 } else { -1 };
+                }, &mut y),
                 Item::Note(t) => push(6, 16.0 * lines_of(t, w, 6.2), &mut |i| i.text = t.into(), &mut y),
                 Item::Alert(t) => push(7, 20.0 * lines_of(t, w, 7.0), &mut |i| i.text = t.into(), &mut y),
                 Item::Button(t, id) => push(1, 40.0, &mut |i| {

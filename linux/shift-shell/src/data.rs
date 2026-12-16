@@ -13,7 +13,7 @@ use std::{
 use crate::{Act, Row};
 
 fn row(title: impl Into<String>, kind: i32, divider: bool, tiles: Vec<(String, String, Act)>) -> Row {
-    Row { title: title.into(), kind, divider, tiles }
+    Row { key: String::new(), title: title.into(), kind, divider, tiles }
 }
 
 pub const VIDEO: &[&str] = &["mkv", "mp4", "avi", "mov", "m4v", "webm", "ts", "wmv"];
@@ -309,32 +309,57 @@ fn tell_display(cmd: &str) {
     }
 }
 
-/// Home's rows, as HomeSection builds them: Pinned, then Your apps, then rows that come and go.
+/// Home's rows, as HomeSection builds them, in the profile's layout: its order, shown rows only, its
+/// names and tile limits.
 pub fn home_rows() -> Vec<Row> {
     let all = apps();
     let arr = Arrangement::load();
     let mut rows = Vec::new();
-    let mine = entries(&all, &arr);
-    // Pinned tiles: apps (even ones inside folders) and folders.
-    let pinned: Vec<(String, String, Act)> = arr
-        .pinned
-        .iter()
-        .filter_map(|id| match id.strip_prefix("folder:") {
-            Some(fid) => arr.folders.iter().find(|f| f.id == fid).map(|f| Entry::Folder(folder_ref(&all, &arr, f)).tile()),
-            None => all.iter().find(|a| &a.id == id && !arr.hidden.contains(&a.id)).map(|a| Entry::App(a).tile()),
-        })
-        .collect();
-    if !pinned.is_empty() {
-        rows.push(row("Pinned", 0, false, pinned));
-    }
-    if !mine.is_empty() {
-        rows.push(row("Your apps", 0, false, mine.iter().map(Entry::tile).collect()));
-    }
-    let run = running();
-    if !run.is_empty() {
-        rows.push(row("Running", 0, false, run.into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect()));
+    for cfg in crate::layout::load().rows.iter().filter(|r| r.visible) {
+        let mut tiles: Vec<(String, String, Act)> = match cfg.id.as_str() {
+            // Pinned tiles: apps (even ones inside folders) and folders.
+            "pinned" => arr
+                .pinned
+                .iter()
+                .filter_map(|id| match id.strip_prefix("folder:") {
+                    Some(fid) => arr.folders.iter().find(|f| f.id == fid).map(|f| Entry::Folder(folder_ref(&all, &arr, f)).tile()),
+                    None => all.iter().find(|a| &a.id == id && !arr.hidden.contains(&a.id)).map(|a| Entry::App(a).tile()),
+                })
+                .collect(),
+            "apps" => entries(&all, &arr).iter().map(Entry::tile).collect(),
+            "running" => running().into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect(),
+            _ => vec![],
+        };
+        if cfg.max_tiles > 0 {
+            tiles.truncate(cfg.max_tiles);
+        }
+        if !tiles.is_empty() {
+            rows.push(Row { key: cfg.id.clone(), ..row(cfg.display_title(), 0, false, tiles) });
+        }
     }
     rows
+}
+
+/// Pinned items in order, with their names (for "Arrange pinned items").
+pub fn pinned() -> Vec<(String, String)> {
+    let all = apps();
+    let arr = Arrangement::load();
+    arr.pinned
+        .iter()
+        .map(|id| {
+            let name = match id.strip_prefix("folder:") {
+                Some(fid) => arr.folders.iter().find(|f| f.id == fid).map(|f| f.name.clone()).unwrap_or_else(|| "Removed folder".into()),
+                None => all.iter().find(|a| &a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| "Uninstalled app".into()),
+            };
+            (id.clone(), name)
+        })
+        .collect()
+}
+
+pub fn set_pinned(ids: Vec<String>) {
+    let mut arr = Arrangement::load();
+    arr.pinned = ids;
+    arr.save();
 }
 
 /// The Apps tab: your apps and folders in your order, as a grid (rows without titles).
@@ -521,19 +546,16 @@ fn kbps(v: f64) -> String {
     if v >= 1000.0 { format!("{:.1} Mbps", v / 1000.0) } else { format!("{} kbps", v as u64) }
 }
 
-/// The same System readout as Fire TV: memory, CPU clock, cores, network, storage, up time.
-pub fn stats() -> Vec<crate::sheet::Item> {
-    use crate::sheet::Item::*;
-    let mut v = Vec::new();
+/// Memory used and total, in MB.
+fn memory() -> (u64, u64) {
     let mem = read("/proc/meminfo");
     let field = |k: &str| mem.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
     let (total, avail) = (field("MemTotal:") / 1024, field("MemAvailable:") / 1024);
-    if total > 0 {
-        let used = total - avail;
-        let pct = used * 100 / total;
-        v.push(Stat("Memory".into(), format!("{used} of {total} MB used ({pct}%)")));
-        v.push(Meter(pct as f32 / 100.0, pct >= 85));
-    }
+    (total.saturating_sub(avail), total)
+}
+
+/// Each core's clock in MHz and the highest the processor allows, from frequency scaling.
+fn cpu_clocks() -> (Vec<u64>, u64) {
     let mut cores: Vec<u64> = Vec::new();
     let mut max = 0u64;
     for i in 0..256 {
@@ -544,6 +566,57 @@ pub fn stats() -> Vec<crate::sheet::Item> {
         cores.push(read(&format!("{base}/scaling_cur_freq")).trim().parse::<u64>().unwrap_or(0) / 1000);
         max = max.max(read(&format!("{base}/cpuinfo_max_freq")).trim().parse::<u64>().unwrap_or(0) / 1000);
     }
+    (cores, max)
+}
+
+/// Download and upload speed in kbps since the last reading.
+fn network() -> (f64, f64) {
+    let (mut rx, mut tx) = (0u64, 0u64);
+    for l in read("/proc/net/dev").lines().skip(2) {
+        let Some((name, rest)) = l.split_once(':') else { continue };
+        if name.trim() == "lo" { continue; }
+        let f: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        if f.len() > 8 { rx += f[0]; tx += f[8]; }
+    }
+    let now = std::time::Instant::now();
+    let mut g = NET.lock().unwrap();
+    let speeds = match *g {
+        Some((t, r, x)) => {
+            let secs = now.duration_since(t).as_secs_f64().max(0.5);
+            ((rx.saturating_sub(r)) as f64 * 8.0 / 1000.0 / secs, (tx.saturating_sub(x)) as f64 * 8.0 / 1000.0 / secs)
+        }
+        None => (0.0, 0.0),
+    };
+    *g = Some((now, rx, tx));
+    speeds
+}
+
+/// The processor's temperature, if the PC reports one.
+fn temperature() -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for i in 0..16 {
+        let base = format!("/sys/class/thermal/thermal_zone{i}");
+        if !Path::new(&base).exists() { break; }
+        let kind = read(&format!("{base}/type")).to_lowercase();
+        let Ok(t) = read(&format!("{base}/temp")).trim().parse::<f64>() else { continue };
+        if kind.contains("cpu") || kind.contains("x86_pkg") || kind.contains("soc") || best.is_none() {
+            best = Some(t / 1000.0);
+        }
+    }
+    best.filter(|t| *t > 0.0 && *t < 150.0)
+}
+
+/// The same System readout as Fire TV: memory, CPU clock, cores, network, storage, up time.
+pub fn stats() -> Vec<crate::sheet::Item> {
+    use crate::sheet::Item::*;
+    let mut v = Vec::new();
+    let (used, total) = memory();
+    if total > 0 {
+        let pct = used * 100 / total;
+        v.push(Stat("Memory".into(), format!("{used} of {total} MB used ({pct}%)")));
+        v.push(Meter(pct as f32 / 100.0, pct >= 85));
+    }
+    let (cores, max) = cpu_clocks();
     if !cores.is_empty() && max > 0 {
         let avg = cores.iter().sum::<u64>() / cores.len() as u64;
         let pct = avg * 100 / max;
@@ -559,23 +632,10 @@ pub fn stats() -> Vec<crate::sheet::Item> {
             v.push(Stat("Cores".into(), mhz.iter().map(|c| c.to_string()).collect::<Vec<_>>().join("  ") + " MHz"));
         }
     }
-    let (mut rx, mut tx) = (0u64, 0u64);
-    for l in read("/proc/net/dev").lines().skip(2) {
-        let Some((name, rest)) = l.split_once(':') else { continue };
-        if name.trim() == "lo" { continue; }
-        let f: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
-        if f.len() > 8 { rx += f[0]; tx += f[8]; }
+    if let Some(t) = temperature() {
+        v.push(Stat("Temperature".into(), format!("{t:.0} \u{b0}C")));
     }
-    let now = std::time::Instant::now();
-    let mut g = NET.lock().unwrap();
-    let (down, up) = match *g {
-        Some((t, r, x)) => {
-            let secs = now.duration_since(t).as_secs_f64().max(0.5);
-            ((rx.saturating_sub(r)) as f64 * 8.0 / 1000.0 / secs, (tx.saturating_sub(x)) as f64 * 8.0 / 1000.0 / secs)
-        }
-        None => (0.0, 0.0),
-    };
-    *g = Some((now, rx, tx));
+    let (down, up) = network();
     v.push(Stat("Network".into(), format!("\u{2193} {}   \u{2191} {}", kbps(down), kbps(up))));
     if let Ok(o) = Command::new("df").args(["-B1", "--output=avail,size", "/"]).output() {
         let t = String::from_utf8_lossy(&o.stdout);
@@ -587,6 +647,23 @@ pub fn stats() -> Vec<crate::sheet::Item> {
     let up = read("/proc/uptime").split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0) as u64 / 60;
     let uptime = if up < 60 { format!("{up}m") } else if up < 1440 { format!("{}h {}m", up / 60, up % 60) } else { format!("{}d {}h", up / 1440, up % 1440 / 60) };
     v.push(Stat("Up time".into(), uptime));
+    v
+}
+
+/// "Stats on screen" (StatsOverlay): RAM, CPU clock, temperature, network.
+pub fn overlay_lines() -> Vec<String> {
+    let mut v = Vec::new();
+    let (used, total) = memory();
+    if total > 0 {
+        v.push(format!("RAM {}%  {used}/{total} MB", used * 100 / total));
+    }
+    let (cores, max) = cpu_clocks();
+    v.push(if !cores.is_empty() && max > 0 { format!("CPU clock {}%", cores.iter().sum::<u64>() / cores.len() as u64 * 100 / max) } else { "CPU n/a".into() });
+    if let Some(t) = temperature() {
+        v.push(format!("{t:.0} \u{b0}C"));
+    }
+    let (down, up) = network();
+    v.push(format!("\u{2193} {}  \u{2191} {}", kbps(down), kbps(up)));
     v
 }
 

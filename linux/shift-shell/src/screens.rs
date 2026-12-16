@@ -151,6 +151,7 @@ impl Screen for QuickSettings {
                 let _ = std::process::Command::new("systemctl").arg("poweroff").spawn();
                 Flow::Stay
             }),
+            "editor" => guarded("Enter the PIN to edit the home screen", || Flow::Replace(Box::new(crate::editor::HomeEditor::default()))),
             "close" => Flow::Close,
             other => self.soon(other),
         }
@@ -257,6 +258,7 @@ impl Screen for ProfileEditor {
                     title: format!("Remove {}?", p.name),
                     text: "Its home screen layout goes with it. Apps and media stay.".into(),
                     yes: "Remove".into(),
+                    cancel_first: false,
                     // Flows here are for the editor: once removed, it closes.
                     then: Some(Box::new(move || {
                         with_pin("Enter the PIN to remove a profile", needed, move || {
@@ -432,12 +434,16 @@ pub struct Confirm {
     pub title: String,
     pub text: String,
     pub yes: String,
+    /// Cancel first and highlighted, for things that can't be undone easily (Reset Home).
+    pub cancel_first: bool,
     pub then: Option<Box<dyn FnOnce() -> Flow>>,
 }
 
 impl Screen for Confirm {
     fn build(&mut self) -> Sheet {
-        Sheet { style: Style::Dialog(420.0), title: self.title.clone(), items: vec![Item::Text(self.text.clone()), button(self.yes.clone(), "yes"), button("Cancel", "cancel")] }
+        let (yes, cancel) = (button(self.yes.clone(), "yes"), button("Cancel", "cancel"));
+        let items = if self.cancel_first { vec![Item::Quiet(self.text.clone()), cancel, yes] } else { vec![Item::Quiet(self.text.clone()), yes, cancel] };
+        Sheet { style: Style::Dialog(420.0), title: self.title.clone(), items }
     }
     fn ok(&mut self, id: &str) -> Flow {
         match (id, self.then.take()) {

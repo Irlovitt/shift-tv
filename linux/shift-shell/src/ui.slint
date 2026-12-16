@@ -14,7 +14,7 @@ export struct TileRow { title: string, kind: int, style: int, y: length, tiles: 
 export struct Av { face: string, color: color, label: string, active: bool, icon: int }
 // One line of a dialog, panel or page, placed by shift-shell (sheet.rs). kind 0 section; 1 buttons;
 // 2 stat; 3 meter; 4 circles; 5 text; 6 note; 7 alert; 8 name box; 9 PIN dots; 10 progress button;
-// 11 circle beside a button.
+// 11 circle beside a button; 12 settings card; 13 quiet text.
 export struct SheetItem { kind: int, text: string, value: string, buttons: [string], sel: int, fraction: float, warn: bool,
     y: length, h: length, avatars: [Av], size: length, centered: bool, busy: bool }
 // style 0 Quick settings panel; 1 dialog; 2 page; 3 "Who's watching?".
@@ -142,10 +142,10 @@ component Face inherits Rectangle {
 // A dialog, Quick settings, a settings page or "Who's watching?", laid out as on Fire TV.
 component SheetView inherits Rectangle {
     in property <SheetModel> m;
-    property <length> pad: m.style == 0 ? 28px : m.style == 1 ? 24px : 48px;
-    property <length> cw: m.style == 0 ? 364px : m.width - 2 * pad;
+    property <length> pad: m.style == 0 ? 28px : m.style == 1 ? 24px : 40px;
+    property <length> cw: m.style == 0 ? 364px : m.style == 2 ? m.width : m.width - 2 * pad;
     // ShiftDialog/QuickPanel scrim: 60% black. Pages and the picker cover the screen.
-    background: m.style == 2 ? Fire.background : m.style == 3 ? #101418f2 : #00000099;
+    background: m.style == 2 ? #101418f7 : m.style == 3 ? #101418f2 : #00000099;
     card := Rectangle {
         width: m.style == 0 ? 420px : m.style == 1 ? m.width : parent.width;
         height: m.style == 1 ? min(parent.height - 48px, m.height) : parent.height;
@@ -157,7 +157,7 @@ component SheetView inherits Rectangle {
         // Picker: everything centered; others scroll to keep the highlight on screen.
         property <length> top: m.style == 3 ? (self.height - m.height) / 2 : -max(0px, m.sel-y + m.sel-h + pad - self.height + pad);
         Rectangle {
-            x: m.style == 3 ? (parent.width - m.width) / 2 : m.style == 2 ? (parent.width - m.width) / 2 : 0px;
+            x: m.style == 3 ? (parent.width - m.width) / 2 : m.style == 2 ? 96px - pad : 0px;
             y: parent.top; width: m.width; height: max(m.height, parent.height);
             animate y { duration: 160ms; easing: ease-out; }
             if m.title != "": Text {
@@ -219,6 +219,19 @@ component SheetView inherits Rectangle {
                         Face { av: it.avatars[0]; size: it.size; }
                     }
                     TvButton { x: it.size + 20px; y: (it.size - 40px) / 2; width: parent.width - it.size - 20px; label: it.text; selected: it.sel == 0; centered: false; }
+                }
+                if it.kind == 13: Text { x: 0; y: 0; width: parent.width; text: it.text; color: Fire.quiet; font-size: 14px; letter-spacing: 0.25px; wrap: word-wrap; }
+                // RowCard: 12dp corners, 20dp/16dp padding, number (titleLarge), title (titleMedium), details (bodySmall).
+                if it.kind == 12: Rectangle {
+                    x: 0; y: 0; width: parent.width; height: 72px;
+                    border-radius: 12px; background: Fire.panel;
+                    border-width: it.sel == 0 ? 3px : 0px; border-color: white;
+                    drop-shadow-blur: it.sel == 0 ? 12px : 0px; drop-shadow-color: it.sel == 0 ? Fire.glow : transparent;
+                    transform-scale: it.sel == 0 ? 1.03 : 1.0;
+                    animate transform-scale { duration: 120ms; }
+                    Text { x: 20px; width: 36px; text: it.value; color: Fire.quiet; font-size: 22px; vertical-alignment: center; }
+                    Text { x: 56px; y: 16px; width: parent.width - 76px; text: it.text; color: it.warn ? Fire.quiet : white; font-size: 16px; font-weight: 500; letter-spacing: 0.15px; overflow: elide; }
+                    Text { x: 56px; y: 40px; width: parent.width - 76px; text: it.buttons[0]; color: Fire.quiet; font-size: 12px; letter-spacing: 0.4px; overflow: elide; }
                 }
                 // NameDialog's box: 1dp quiet outline, 8dp corners, 12dp padding, 20sp text, a cursor.
                 if it.kind == 8: Rectangle {
@@ -303,6 +316,8 @@ export component Shell inherits Window {
     // Dialogs, Quick settings and pages, bottom to top.
     in property <[SheetModel]> sheets;
     in property <int> avatar-icon;
+    // Stats on screen (StatsOverlay): bottom right, 24dp in.
+    in property <[string]> stats;
     callback key(string);
 
     property <bool> tabs-focused: top-index >= 1 && top-index <= tabs.length;
@@ -461,6 +476,12 @@ export component Shell inherits Window {
             }
         }
 
+        if stats.length > 0: Rectangle {
+            width: 200px; height: stats.length * 16px + 16px;
+            x: parent.width - self.width - 24px; y: parent.height - self.height - 24px;
+            background: #000000cc; border-radius: 10px;
+            for line[li] in stats: Text { x: 12px; y: 8px + li * 16px; text: line; color: white; font-size: 12px; font-weight: 500; letter-spacing: 0.5px; }
+        }
         for sh in sheets: SheetView { m: sh; }
         if dialog-open: Rectangle {
             background: #00000099;
