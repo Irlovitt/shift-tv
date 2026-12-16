@@ -138,14 +138,10 @@ fun QuickPanel(state: ShiftState) {
             }
 
             SectionLabel("Advanced")
-            DialogButton("Advanced settings: tabs, data and storage") {
+            DialogButton("Advanced settings: about, customization, data, permissions, testing") {
                 state.panelOpen = false
                 state.advancedOpen = true
             }
-
-            SectionLabel("Permissions")
-            DialogButton("Set up Shift's permissions (one press)") { settingUpPerms = true }
-            if (settingUpPerms) OnePressSetupDialog { settingUpPerms = false }
 
             SectionLabel("System")
             val snapshot by rememberSystemSnapshot()
@@ -182,13 +178,6 @@ fun QuickPanel(state: ShiftState) {
                     }
                 }
             }
-
-            SectionLabel("Remote button test")
-            Text(
-                state.lastKey?.let { "Last button Shift received: $it" } ?: "Press any remote button; it appears here if it reaches Shift.",
-                color = Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-            )
 
             SectionLabel("More")
             DialogButton("Fire TV settings") {

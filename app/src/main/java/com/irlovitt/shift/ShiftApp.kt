@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
@@ -644,18 +645,24 @@ private fun NowPlayingPill() {
     }
 }
 
-/** Quick panel → Advanced settings: a menu of Customization, Data and storage, and About pages. */
+/** Quick panel → Advanced settings: a menu of About, Customization, Data and storage, Permissions and Testing. */
 @Composable
 private fun AdvancedScreen(state: ShiftState) {
     val context = LocalContext.current
-    // The page shown; Back goes up one level.
+    // The page shown; Back goes up one level and lands on the item that opened it.
     var page by remember { mutableStateOf("menu") }
-    BackHandler {
+    var settingUp by remember { mutableStateOf(false) }
+    fun back() {
         page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
     }
+    fun open(id: String) { state.advancedEntry = id; page = id }
+    BackHandler { back() }
     val first = remember(page) { androidx.compose.ui.focus.FocusRequester() }
+    val entries = listOf("shift", "tv", "custom", "data", "perms", "testing")
+    val requesters = remember { entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     val title = when (page) {
-        "custom" -> "Customization"; "tabs" -> "Tabs"; "tv" -> "About this TV"; "shift" -> "About Shift"; else -> "Advanced settings"
+        "custom" -> "Customization"; "tabs" -> "Tabs"; "tv" -> "About this TV"; "shift" -> "About Shift"
+        "perms" -> "Permissions"; "testing" -> "Testing"; else -> "Advanced settings"
     }
     Box(Modifier.fillMaxSize().trapFocus().background(Color(0xF7101418)).padding(horizontal = 64.dp, vertical = 32.dp)) {
         Column(
@@ -667,18 +674,18 @@ private fun AdvancedScreen(state: ShiftState) {
                     if (page != "menu") Text("Advanced settings" + if (page == "tabs") "  \u203A  Customization" else "", color = QuietText, style = MaterialTheme.typography.labelLarge)
                     Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
                 }
-                DialogButton(if (page == "menu") "Done" else "Back", Modifier.width(140.dp)) {
-                    page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
-                }
+                DialogButton(if (page == "menu") "Done" else "Back", Modifier.width(140.dp)) { back() }
             }
             when (page) {
                 "menu" -> {
-                    MenuEntry("Customization", "Choose which tabs show", Modifier.focusRequesterIf(first, true)) { page = "custom" }
-                    MenuEntry("Data and storage", "Saved lists, guides and pictures for Live TV, Music and Games; clear and limits") {
-                        state.advancedOpen = false; state.dataOpen = true
+                    MenuEntry("About Shift", "Version, license, and the projects and services Shift uses", Modifier.focusRequester(requesters.getValue("shift"))) { open("shift") }
+                    MenuEntry("About this TV", "Model, software versions, memory and storage", Modifier.focusRequester(requesters.getValue("tv"))) { open("tv") }
+                    MenuEntry("Customization", "Choose which tabs show", Modifier.focusRequester(requesters.getValue("custom"))) { open("custom") }
+                    MenuEntry("Data and storage", "Saved lists, guides and pictures for Live TV, Music and Games; clear and limits", Modifier.focusRequester(requesters.getValue("data"))) {
+                        state.advancedEntry = "data"; state.advancedOpen = false; state.dataOpen = true
                     }
-                    MenuEntry("About this TV", "Model, software versions, memory and storage") { page = "tv" }
-                    MenuEntry("About Shift", "Version, license, and the projects and services Shift uses") { page = "shift" }
+                    MenuEntry("Permissions", "What Shift is allowed to do, and one-press setup", Modifier.focusRequester(requesters.getValue("perms"))) { open("perms") }
+                    MenuEntry("Testing", "Remote button test", Modifier.focusRequester(requesters.getValue("testing"))) { open("testing") }
                 }
                 "custom" -> {
                     MenuEntry("Tabs", "${Section.entries.size - 1 - state.hiddenTabs.size} of ${Section.entries.size - 1} shown", Modifier.focusRequesterIf(first, true)) { page = "tabs" }
@@ -690,12 +697,33 @@ private fun AdvancedScreen(state: ShiftState) {
                         DialogButton("${sec.title}: ${if (hidden) "Hidden" else "Shown"}", Modifier.focusRequesterIf(first, i == 0)) { state.setTabHidden(sec.name, !hidden) }
                     }
                 }
+                "perms" -> {
+                    val usb = GameLibrary.hasAnyAccess(context)
+                    val usage = AppCloser.hasUsageAccess(context)
+                    val adb = SelfSetup.isSetUp(context)
+                    Text("Fire TV hides some permissions. One-press setup turns them on through the TV's ADB debugging, after you allow it once on screen.", color = QuietText)
+                    InfoLine("One-press setup", if (adb) "Done" else "Not yet")
+                    InfoLine("USB and file access", if (usb) "Allowed" else "Not allowed")
+                    InfoLine("Recently used apps", if (usage) "Allowed" else "Not allowed")
+                    InfoLine("Silent installs and updates", if (adb) "Allowed" else "Asks each time")
+                    DialogButton("Set up permissions (one press)", Modifier.focusRequesterIf(first, true)) { settingUp = true }
+                    Text("To undo: Fire TV Settings \u2192 My Fire TV \u2192 Developer options \u2192 Revoke USB debugging authorizations.", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                }
+                "testing" -> {
+                    Text("Remote button test", color = Accent, style = MaterialTheme.typography.titleMedium)
+                    Text("Press any button on the remote or a controller. If it reaches Shift, it shows here.", color = QuietText)
+                    Box(Modifier.focusRequesterIf(first, true).focusable())
+                    Text(state.lastKey?.let { "Last button: $it" } ?: "Waiting for a button\u2026", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                }
                 "tv" -> AboutTv(context, first)
                 "shift" -> AboutShift(context, first)
             }
         }
     }
-    androidx.compose.runtime.LaunchedEffect(page) { runCatching { first.requestFocus() } }
+    androidx.compose.runtime.LaunchedEffect(page) {
+        runCatching { if (page == "menu") requesters.getValue(state.advancedEntry).requestFocus() else first.requestFocus() }
+    }
+    if (settingUp) OnePressSetupDialog { settingUp = false }
 }
 
 @Composable
