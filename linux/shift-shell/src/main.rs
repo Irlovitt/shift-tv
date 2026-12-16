@@ -1,7 +1,11 @@
 //! shift-shell: Shift's interface on Linux, laid out like Shift on Fire TV. Runs on top of
 //! shift-display, which shows it whenever Home is pressed. Apps and players open full screen in front.
 
+mod crypto;
 mod data;
+mod screens;
+mod settings;
+mod sheet;
 mod shiftapp;
 
 use std::{cell::RefCell, rc::Rc};
@@ -10,57 +14,7 @@ use slint::{ModelRc, SharedString, VecModel};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { Shell, Tile, TileRow, PanelItem } from "src/ui.slint";
-}
-
-/// Lays out Quick settings (Fire TV spacing: 12dp between items, 8dp inside System's readout) and
-/// marks the highlighted button. Returns the items and the highlighted row's position.
-fn panel_model(lines: &[data::PanelLine], row: usize, col: usize) -> (Vec<PanelItem>, f32) {
-    use data::PanelLine::*;
-    let mut y = 28.0 + 32.0 + 12.0;
-    let mut sel_y = 0.0;
-    let mut button_row = 0;
-    let mut out = Vec::new();
-    let mut prev_stat = false;
-    for l in lines {
-        let is_stat = matches!(l, Stat(..) | Meter(..));
-        if prev_stat && is_stat {
-            y -= 4.0; // 8dp instead of 12dp between System lines
-        }
-        let (kind, text, value, buttons, sel, fraction, warn, h) = match l {
-            Section(t) => (0, t.to_string(), String::new(), vec![], -1, 0.0, false, 28.0),
-            Text(t) => (5, t.clone(), String::new(), vec![], -1, 0.0, false, 20.0),
-            // The profile circle is selectable: choosing your own opens its settings.
-            Profile(name) => {
-                let s = if button_row == row { sel_y = y; 0 } else { -1 };
-                button_row += 1;
-                (4, name.clone(), String::new(), vec![], s, 0.0, false, 80.0)
-            }
-            Buttons(bs) => {
-                let s = if button_row == row { sel_y = y; col as i32 } else { -1 };
-                button_row += 1;
-                (1, String::new(), String::new(), bs.iter().map(|(b, _)| SharedString::from(b.as_str())).collect(), s, 0.0, false, 40.0)
-            }
-            Stat(a, b) => (2, a.clone(), b.clone(), vec![], -1, 0.0, false, 36.0),
-            Meter(f, w) => (3, String::new(), String::new(), vec![], -1, *f, *w, 6.0),
-        };
-        out.push(PanelItem { kind, text: text.into(), value: value.into(), buttons: ModelRc::new(VecModel::from(buttons)), sel, fraction, warn, y });
-        y += h + 12.0;
-        prev_stat = is_stat;
-    }
-    (out, sel_y)
-}
-
-/// The buttons on each Quick settings button row.
-fn panel_rows(lines: &[data::PanelLine]) -> Vec<Vec<data::PanelAct>> {
-    lines
-        .iter()
-        .filter_map(|l| match l {
-            data::PanelLine::Buttons(b) => Some(b.iter().map(|x| x.1).collect()),
-            data::PanelLine::Profile(_) => Some(vec![data::PanelAct::Soon]),
-            _ => None,
-        })
-        .collect()
+    export { Shell, Tile, TileRow, Av, SheetItem, SheetModel } from "src/ui.slint";
 }
 
 const TABS: [&str; 7] = ["Home", "Movies", "Shows", "Music", "Live TV", "Games", "Apps"];
@@ -90,8 +44,8 @@ enum Focus {
     Top(usize),
     Header,
     Rows(usize, usize),
-    /// Button row and button within it.
-    Panel(usize, usize),
+    /// A dialog, panel or page (State's sheets; the top one has the highlight).
+    Sheet,
     /// Holding OK on a tile: its options (State's target), with the highlighted one.
     Options(usize),
     /// Add to folder: New folder, each folder, Cancel.
@@ -110,7 +64,9 @@ struct State {
     tab: usize,
     rows: Vec<Row>,
     focus: Focus,
-    before_panel: Focus,
+    /// Where the highlight goes back to when the last sheet closes.
+    before_sheet: Focus,
+    sheets: Vec<sheet::Open>,
     /// The tile whose options are open, and where the highlight goes back to afterwards.
     target: Option<Act>,
     back: Focus,
@@ -337,7 +293,6 @@ fn update_focus(ui: &Shell, st: &State) {
         _ => (-1, -1, 0),
     };
     ui.set_moving(matches!(st.focus, Focus::Moving(..)));
-    ui.set_typing(matches!(st.focus, Focus::Rename(_)));
     let title_of = |a: &Option<Act>| match a {
         Some(Act::App(a)) => a.name.clone(),
         Some(Act::Folder(f)) => f.name.clone(),
@@ -379,7 +334,6 @@ fn update_focus(ui: &Shell, st: &State) {
     }
     ui.set_header_selected(st.focus == Focus::Header);
     // Home's banner describes the highlighted tile, like on Fire TV.
-    let user = user_name();
     match (shown, tile_at(st, shown)) {
         (Focus::Rows(..) | Focus::Moving(..), Some(Act::App(a))) if st.tab == 0 => {
             ui.set_banner_title(a.name.as_str().into());
@@ -401,10 +355,8 @@ fn update_focus(ui: &Shell, st: &State) {
             ui.set_banner_has_art(false);
         }
         _ => {
-            let mut n = user.chars();
-            let first = n.next().map(|c| c.to_uppercase().collect::<String>() + n.as_str()).unwrap_or_default();
             ui.set_banner_has_art(false);
-            ui.set_banner_title(format!("Hi, {first}").into());
+            ui.set_banner_title(format!("Hi, {}", settings::active().name).into());
             ui.set_banner_sub("Pick an app below".into());
         }
     }
@@ -419,12 +371,46 @@ fn update_focus(ui: &Shell, st: &State) {
     };
     let scroll: f32 = if scroll_row > 0 { rows_top(st, false) + st.rows[..scroll_row as usize].iter().map(row_height).sum::<f32>() } else { 0.0 };
     ui.set_scroll(scroll);
-    ui.set_panel_open(matches!(st.focus, Focus::Panel(..)));
-    if let Focus::Panel(r, c) = st.focus {
-        let lines = data::panel(&user_name());
-        let (items, sel_y) = panel_model(&lines, r, c);
-        ui.set_panel_items(ModelRc::new(VecModel::from(items)));
-        ui.set_panel_sel_y(sel_y);
+    // Sheets, bottom to top; and the profile circle in the top bar.
+    let models: Vec<SheetModel> = st.sheets.iter().enumerate().map(|(i, o)| o.model(i + 1 == st.sheets.len())).collect();
+    ui.set_sheets(ModelRc::new(VecModel::from(models)));
+    ui.set_typing(matches!(st.focus, Focus::Rename(_)) || (st.focus == Focus::Sheet && st.sheets.last().is_some_and(|o| o.screen.typing())));
+    let me = settings::active();
+    ui.set_avatar(me.face().into());
+    ui.set_avatar_icon(sheet::picture(&me.face()));
+    let c = me.rgb();
+    ui.set_avatar_color(slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8));
+}
+
+fn open(st: &mut State, screen: Box<dyn sheet::Screen>) {
+    let mut o = sheet::Open::new(screen);
+    o.rebuild();
+    st.sheets.push(o);
+}
+
+/// Carries out what a sheet asked for.
+fn apply(st: &mut State, flow: sheet::Flow) {
+    use sheet::Flow::*;
+    match flow {
+        Stay => {}
+        Close => {
+            st.sheets.pop();
+        }
+        Pop(n) => {
+            for _ in 0..n {
+                st.sheets.pop();
+            }
+        }
+        CloseAll => st.sheets.clear(),
+        Push(s) => open(st, s),
+        Replace(s) => {
+            st.sheets.pop();
+            open(st, s);
+        }
+        Then(a, b) => {
+            apply(st, *a);
+            apply(st, *b);
+        }
     }
 }
 
@@ -437,28 +423,32 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = Shell::new()?;
     ui.window().set_fullscreen(true);
     ui.set_tabs(ModelRc::new(VecModel::from(TABS.iter().map(|t| SharedString::from(*t)).collect::<Vec<_>>())));
-    let user = user_name();
-    ui.set_avatar(user.chars().next().unwrap_or('S').to_uppercase().to_string().into());
 
     let (rows, msg) = rows_for(0);
     let st = Rc::new(RefCell::new(State {
         tab: 0,
         rows,
         focus: Focus::Top(1),
-        before_panel: Focus::Top(1),
+        before_sheet: Focus::Top(1),
+        sheets: Vec::new(),
         target: None,
         back: Focus::Top(1),
         folder: None,
         folder_back: Focus::Top(1),
         edit: String::new(),
     }));
+    // "Who's watching?" when Shift starts, if there's more than one profile (pickerOnWake).
+    if settings::profiles().len() > 1 && settings::flag("picker_on_wake", true) {
+        let mut s = st.borrow_mut();
+        open(&mut s, Box::new(screens::Picker));
+        s.focus = Focus::Sheet;
+    }
     render(&ui, &st.borrow(), msg);
 
     let ui_w = ui.as_weak();
     let st2 = st.clone();
     ui.on_key(move |k| {
         let ui = ui_w.unwrap();
-        ui.set_panel_note(SharedString::default());
         let mut st = st2.borrow_mut();
         let st = &mut *st;
         let gear = TABS.len() + 1;
@@ -466,7 +456,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let focus = st.focus;
         // Backspace erases while typing a name; everywhere else it's Back.
         let k = match (k.as_str(), focus) {
-            ("erase", Focus::Rename(_)) => "erase",
+            ("erase", Focus::Rename(_) | Focus::Sheet) => "erase",
             ("erase", _) => "back",
             (k, _) => k,
         };
@@ -479,8 +469,15 @@ fn main() -> Result<(), slint::PlatformError> {
             (Focus::Top(i), "down") if i > 0 && i < gear && !header_for(st.tab).0.is_empty() => Focus::Header,
             (Focus::Top(i), "down") if !st.rows.is_empty() && i > 0 && i < gear => Focus::Rows(0, 0),
             (Focus::Top(i), "ok") if i == gear => {
-                st.before_panel = focus;
-                Focus::Panel(0, 0)
+                st.before_sheet = focus;
+                open(st, Box::new(screens::QuickSettings::default()));
+                Focus::Sheet
+            }
+            // The profile circle opens "Who's watching?".
+            (Focus::Top(0), "ok") => {
+                st.before_sheet = focus;
+                open(st, Box::new(screens::Picker));
+                Focus::Sheet
             }
             (Focus::Top(i), "ok") if i > 0 && i < gear && !st.rows.is_empty() => Focus::Rows(0, 0),
             (Focus::Top(_), _) => focus,
@@ -655,31 +652,29 @@ fn main() -> Result<(), slint::PlatformError> {
                 None => focus,
             },
             (Focus::Rows(_, _), _) => focus,
-            (Focus::Panel(r, c), k) => {
-                let rows = panel_rows(&data::panel(&user_name()));
-                match k {
-                    "up" if r > 0 => Focus::Panel(r - 1, c.min(rows[r - 1].len() - 1)),
-                    "down" if r + 1 < rows.len() => Focus::Panel(r + 1, c.min(rows[r + 1].len() - 1)),
-                    "left" if c > 0 => Focus::Panel(r, c - 1),
-                    "right" if c + 1 < rows[r].len() => Focus::Panel(r, c + 1),
-                    "back" => st.before_panel,
-                    "ok" => match rows[r][c] {
-                        data::PanelAct::Close => st.before_panel,
-                        data::PanelAct::Soon => {
-                            ui.set_panel_note("This part of Quick settings is coming to Shift for Linux next.".into());
-                            focus
+            (Focus::Sheet, k) => {
+                let flow = match st.sheets.last_mut() {
+                    None => sheet::Flow::CloseAll,
+                    Some(top) => match k {
+                        "up" | "down" | "left" | "right" => {
+                            top.arrow(k);
+                            sheet::Flow::Stay
                         }
-                        data::PanelAct::CloseApps => {
-                            data::close_apps();
-                            focus
-                        }
-                        data::PanelAct::Run(cmd) => {
-                            let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
-                            focus
-                        }
+                        "ok" => match top.selected() {
+                            Some(id) => top.screen.ok(&id),
+                            None => sheet::Flow::Stay,
+                        },
+                        "back" => top.screen.back(),
+                        other => match other.strip_prefix("char:") {
+                            Some(t) if typed(t).is_none() => sheet::Flow::Stay,
+                            _ => top.screen.key(other).unwrap_or(sheet::Flow::Stay),
+                        },
                     },
-                    _ => focus,
-                }
+                };
+                apply(st, flow);
+                // Settings and profiles may have changed what Home shows.
+                reload = true;
+                if st.sheets.is_empty() { st.before_sheet } else { Focus::Sheet }
             }
         };
         if let Focus::Top(i) = st.focus {
@@ -714,6 +709,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 (Focus::Folder(_), None) => st.folder_back,
                 (f, _) => fix(f, &st.rows, st.tab),
             };
+            for o in &mut st.sheets {
+                o.rebuild();
+            }
             render(&ui, st, msg);
         } else {
             update_focus(&ui, st);
@@ -729,7 +727,10 @@ fn main() -> Result<(), slint::PlatformError> {
             let ui = ui_w.unwrap();
             ui.set_clock(data::clock().into());
             let mut st = st.borrow_mut();
-            if matches!(st.focus, Focus::Panel(..)) {
+            if !st.sheets.is_empty() {
+                for o in &mut st.sheets {
+                    o.rebuild();
+                }
                 update_focus(&ui, &st);
             }
             if st.tab == 0 && matches!(st.focus, Focus::Top(_)) {
@@ -742,14 +743,4 @@ fn main() -> Result<(), slint::PlatformError> {
         timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), tick);
     }
     ui.run()
-}
-
-/// The person's name for the greeting and profile circle: the login name, or the home folder's name.
-fn user_name() -> String {
-    std::env::var("USER")
-        .ok()
-        .or_else(|| std::env::var("LOGNAME").ok())
-        .or_else(|| std::env::var("HOME").ok().and_then(|h| std::path::Path::new(&h).file_name().map(|n| n.to_string_lossy().to_string())))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "there".into())
 }

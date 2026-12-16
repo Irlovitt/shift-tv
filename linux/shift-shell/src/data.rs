@@ -85,8 +85,8 @@ pub struct Arrangement {
 }
 
 fn arrangement_file() -> PathBuf {
-    let base = std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(home()).join(".config"));
-    base.join("shift").join("home")
+    // Each profile has its own Home.
+    crate::settings::home_file(&crate::settings::active_id())
 }
 
 fn split_list(v: &str) -> Vec<String> {
@@ -511,72 +511,6 @@ pub fn games_rows() -> Vec<Row> {
     if games.is_empty() { vec![] } else { vec![row("Games and launchers", 0, true, app_tiles(&games))] }
 }
 
-/// What a Quick settings button does.
-#[derive(Clone, Copy)]
-pub enum PanelAct {
-    Run(&'static str),
-    CloseApps,
-    Close,
-    /// Ported from Fire TV but not built on Linux yet.
-    Soon,
-}
-
-/// One line of Quick settings, top to bottom.
-pub enum PanelLine {
-    Section(&'static str),
-    Profile(String),
-    Buttons(Vec<(String, PanelAct)>),
-    Stat(String, String),
-    Meter(f32, bool),
-    Text(String),
-}
-
-fn one(label: impl Into<String>, act: PanelAct) -> PanelLine {
-    PanelLine::Buttons(vec![(label.into(), act)])
-}
-
-/// Quick settings, ported from QuickPanel.kt: same sections, order and wording. Fire TV's "Fire TV
-/// settings" and "Open Fire TV home" have no Linux counterpart; a Power section takes their place.
-pub fn panel(user: &str) -> Vec<PanelLine> {
-    use PanelAct::*;
-    use PanelLine::*;
-    let mut v = vec![
-        Section("Profile"),
-        Profile(user.to_string()),
-        one("Add profile", Soon),
-        Section("Volume"),
-        Buttons(vec![
-            ("\u{2212}".into(), Run("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")),
-            ("Mute".into(), Run("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")),
-            ("+".into(), Run("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+")),
-        ]),
-        Section("Sounds"),
-        one("Navigation sounds: Off", Soon),
-        Section("Home screen"),
-        one("Edit Home screen", Soon),
-        Section("Controllers and remotes"),
-        one("Pair, check battery or forget devices", Soon),
-        Section("Network"),
-        one("Network and app data use", Soon),
-        Section("Advanced"),
-        one("Advanced settings: about, customization, data, permissions, testing", Soon),
-        Section("System"),
-    ];
-    v.extend(stats());
-    v.push(one("Close apps", CloseApps));
-    v.push(one("Stats on screen: Off", Soon));
-    v.push(Section("Shift updates"));
-    v.push(Text(format!("Up to date (build {}).", option_env!("GITHUB_RUN_NUMBER").unwrap_or("dev"))));
-    v.push(one("Check for updates", Soon));
-    v.push(Section("Power"));
-    v.push(one("Sleep", Run("systemctl suspend")));
-    v.push(one("Restart", Run("systemctl reboot")));
-    v.push(one("Turn off", Run("systemctl poweroff")));
-    v.push(Section("More"));
-    v.push(one("Close", Close));
-    v
-}
-
 fn read(p: &str) -> String {
     fs::read_to_string(p).unwrap_or_default()
 }
@@ -588,8 +522,8 @@ fn kbps(v: f64) -> String {
 }
 
 /// The same System readout as Fire TV: memory, CPU clock, cores, network, storage, up time.
-fn stats() -> Vec<PanelLine> {
-    use PanelLine::*;
+pub fn stats() -> Vec<crate::sheet::Item> {
+    use crate::sheet::Item::*;
     let mut v = Vec::new();
     let mem = read("/proc/meminfo");
     let field = |k: &str| mem.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
