@@ -69,6 +69,13 @@ class MainActivity : ComponentActivity() {
         state.homePressed++
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Leaving Shift (Fire TV settings, an app, an update) closes Quick settings, so coming back
+        // lands on the screen underneath instead of a panel left open.
+        state.panelOpen = false
+    }
+
     override fun onResume() {
         super.onResume()
         resumeCount++

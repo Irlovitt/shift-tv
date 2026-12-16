@@ -219,6 +219,8 @@ fun QuickPanel(state: ShiftState) {
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    // When the update bar turns back into a button, keep the highlight inside the panel.
+    LaunchedEffect(state.updateProgress == null) { if (state.updateProgress == null) runCatching { first.requestFocus() } }
 
     if (closingApps) {
         CloseAppsDialog(onDismiss = { closingApps = false })
