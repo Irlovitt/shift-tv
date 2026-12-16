@@ -120,6 +120,7 @@ fun LiveTvTab(refreshKey: Int) {
                         "Free channels (Pluto TV, Samsung TV Plus) need an internet connection; choose Free channels to turn sources on or add your own playlist.",
                     color = QuietText,
                 )
+                PaidTvRow()
             }
             else -> {
                 val (allChannels, programs) = d
@@ -164,6 +165,7 @@ fun LiveTvTab(refreshKey: Int) {
                             }
                         }
                     }
+                    item(key = "paid") { PaidTvRow() }
                 }
             }
         }
