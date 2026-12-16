@@ -94,3 +94,23 @@ jobs:
         with:
           tag_name: latest
           files: shift.deb
+
+  # Shift's display server for Linux (Rust).
+  display:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libraries
+        run: sudo apt-get update && sudo apt-get install -y libinput-dev libudev-dev libseat-dev libgbm-dev libxkbcommon-dev libwayland-dev pkg-config
+      - name: Build
+        working-directory: linux/shift-display
+        run: |
+          cargo build --release --locked
+          cp target/release/shift-display ../../shift-display
+      - name: Add to latest build
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          files: shift-display
