@@ -31,6 +31,8 @@ class ShiftState(private val store: Store) {
     var editorOpen by mutableStateOf(false)
     var networkOpen by mutableStateOf(false)
     var controllersOpen by mutableStateOf(false)
+    var dataOpen by mutableStateOf(false)
+    var lastCrash by mutableStateOf<String?>(null)
 
     /** A newer Shift build found on GitHub, or null when up to date. */
     var update by mutableStateOf<UpdateInfo?>(null)

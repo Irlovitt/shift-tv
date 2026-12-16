@@ -181,9 +181,10 @@ object FreeTv {
             val byEpg = list.filter { it.epgId != null }.groupBy { it.epgId!! }
             val byName = list.groupBy { norm(it.tv.name) }
             val parsed = cacheFile(context, "${src.id}.guide2.json")
-            val json = if (parsed.exists() && now - parsed.lastModified() < 3 * 3_600_000L) runCatching { JSONObject(parsed.readText()) }.getOrNull() else null
+            val maxAge = DataStore.guideHours(context) * 3_600_000L
+            val json = if (parsed.exists() && now - parsed.lastModified() < maxAge) runCatching { JSONObject(parsed.readText()) }.getOrNull() else null
             val data = json ?: run {
-                val file = fetch(context, "${src.id}.xml", src.guides, 3 * 3_600_000L) ?: return@forEach
+                val file = fetch(context, "${src.id}.xml", src.guides, maxAge) ?: return@forEach
                 parseXmltv(file, byEpg.keys, byName.keys, now - 3_600_000L, now + 8 * 3_600_000L).also { parsed.writeText(it.toString()) }
             }
             val names = data.optJSONObject("_names")

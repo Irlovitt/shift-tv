@@ -39,7 +39,7 @@ object Antenna {
         inputs(context).filter {
             val pkg = it.serviceInfo.packageName
             isSystem(context, it) && !pkg.startsWith("com.amazon.") && !pkg.contains("news", true)
-        }.sortedBy { rank(it) }
+        }.filter { rank(it) < 2 }.sortedBy { rank(it) }
 
     /** Digital (ATSC/DTV) tuners first; analog last, since US broadcasts are digital. */
     private fun rank(input: TvInputInfo): Int {
@@ -74,12 +74,14 @@ object Antenna {
             AlertDialog.Builder(context)
                 .setTitle(tip?.let { "Choose a different tuner" } ?: "Which one is your antenna tuner?")
                 .setItems(labels.toTypedArray()) { _, i ->
-                    val pick = choices.getOrNull(i)
-                    if (pick == null) openSettings(context)
-                    else {
-                        prefs(context).edit().putString(PREF, pick.id).apply()
-                        if (!setup(context, pick)) openSettings(context)
-                    }
+                    runCatching {
+                        val pick = choices.getOrNull(i)
+                        if (pick == null) openSettings(context)
+                        else {
+                            prefs(context).edit().putString(PREF, pick.id).apply()
+                            if (!setup(context, pick)) openSettings(context)
+                        }
+                    }.onFailure { toast(context, "That tuner didn't respond. Try another, or open Fire TV settings.") }
                 }
                 .show()
             return
@@ -101,8 +103,12 @@ object Antenna {
         // tuner's scan screen the way ADB does, which they accept.
         if (SelfSetup.isSetUp(context)) {
             Thread {
-                val ok = intent?.component?.let { shellStart(context, it.flattenToString()) } == true || shellStartScan(context, input.serviceInfo.packageName)
-                if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post { if (intent == null || !start(context, intent)) openSettings(context) }
+                val ok = runCatching {
+                    intent?.component?.let { shellStart(context, it.flattenToString()) } == true || shellStartScan(context, input.serviceInfo.packageName)
+                }.getOrDefault(false)
+                if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching { if (intent == null || !start(context, intent)) openSettings(context) }
+                }
             }.start()
             return true
         }

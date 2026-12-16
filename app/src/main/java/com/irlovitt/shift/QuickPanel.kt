@@ -137,6 +137,12 @@ fun QuickPanel(state: ShiftState) {
                 state.networkOpen = true
             }
 
+            SectionLabel("Data and storage")
+            DialogButton("Saved lists, guides and pictures: sizes, clear, refresh") {
+                state.panelOpen = false
+                state.dataOpen = true
+            }
+
             SectionLabel("Permissions")
             DialogButton("Set up Shift's permissions (one press)") { settingUpPerms = true }
             if (settingUpPerms) OnePressSetupDialog { settingUpPerms = false }

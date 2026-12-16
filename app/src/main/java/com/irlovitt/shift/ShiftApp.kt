@@ -167,6 +167,14 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
             }
             if (state.networkOpen) NetworkScreen(state)
             if (state.controllersOpen) ControllersScreen(state)
+            if (state.dataOpen) DataScreen { state.dataOpen = false }
+            state.lastCrash?.let { crash ->
+                ShiftDialog(title = "Shift closed unexpectedly last time", onDismiss = { state.lastCrash = null }, width = 760.dp) { focus ->
+                    Text("Sorry about that. If it happens again, a photo of this screen shows what went wrong.", color = QuietText)
+                    Text(crash.lines().take(14).joinToString("\n"), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    DialogButton("OK", Modifier.focusRequesterIf(focus, true)) { state.lastCrash = null }
+                }
+            }
             if (state.panelOpen) QuickPanel(state)
             if (state.showPicker) ProfilePicker(state)
         }
