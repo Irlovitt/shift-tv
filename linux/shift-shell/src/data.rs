@@ -159,13 +159,31 @@ fn app_tiles(list: &[&App]) -> Vec<(String, String, Act)> {
     list.iter().map(|a| (a.name.clone(), String::new(), Act::App(app_ref(a)))).collect()
 }
 
+/// A folder of apps on Home or in the Apps grid (Store.kt's Folder).
+#[derive(Clone)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    pub apps: Vec<String>,
+}
+
+/// A folder as a tile shows it: its name and the apps inside (hidden ones left out).
+#[derive(Clone)]
+pub struct FolderRef {
+    pub id: String,
+    pub name: String,
+    pub apps: Vec<AppRef>,
+}
+
 /// A profile's Home arrangement (Store.kt's Arrangement and HomeLayout's pinned): tile order, hidden
-/// apps and pinned apps, saved in ~/.config/shift/home.
+/// apps, folders and pinned tiles, saved in ~/.config/shift/home. Tiles are named by app id, or
+/// "folder:<id>" for a folder.
 #[derive(Default, Clone)]
 pub struct Arrangement {
     pub order: Vec<String>,
     pub hidden: Vec<String>,
     pub pinned: Vec<String>,
+    pub folders: Vec<Folder>,
 }
 
 fn arrangement_file() -> PathBuf {
@@ -173,16 +191,26 @@ fn arrangement_file() -> PathBuf {
     base.join("shift").join("home")
 }
 
+fn split_list(v: &str) -> Vec<String> {
+    v.split(',').filter(|x| !x.is_empty()).map(String::from).collect()
+}
+
 impl Arrangement {
     pub fn load() -> Self {
         let mut a = Arrangement::default();
         for line in read(&arrangement_file().to_string_lossy()).lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
-            let list: Vec<String> = v.split(',').filter(|x| !x.is_empty()).map(String::from).collect();
             match k {
-                "order" => a.order = list,
-                "hidden" => a.hidden = list,
-                "pinned" => a.pinned = list,
+                "order" => a.order = split_list(v),
+                "hidden" => a.hidden = split_list(v),
+                "pinned" => a.pinned = split_list(v),
+                // folder=<id><tab><name><tab><app,app,...>
+                "folder" => {
+                    let mut parts = v.splitn(3, '\t');
+                    if let (Some(id), Some(name), Some(apps)) = (parts.next(), parts.next(), parts.next()) {
+                        a.folders.push(Folder { id: id.into(), name: name.into(), apps: split_list(apps) });
+                    }
+                }
                 _ => {}
             }
         }
@@ -192,27 +220,80 @@ impl Arrangement {
     pub fn save(&self) {
         let f = arrangement_file();
         let _ = fs::create_dir_all(f.parent().unwrap());
-        let _ = fs::write(f, format!("order={}\nhidden={}\npinned={}\n", self.order.join(","), self.hidden.join(","), self.pinned.join(",")));
+        let mut out = format!("order={}\nhidden={}\npinned={}\n", self.order.join(","), self.hidden.join(","), self.pinned.join(","));
+        for fo in &self.folders {
+            out += &format!("folder={}\t{}\t{}\n", fo.id, fo.name, fo.apps.join(","));
+        }
+        let _ = fs::write(f, out);
+    }
+
+    /// Takes an app out of every folder; folders left empty go away (Arranging.kt's withoutInFolders).
+    fn without_in_folders(&mut self, app: &str) {
+        for f in &mut self.folders {
+            f.apps.retain(|x| x != app);
+        }
+        let emptied: Vec<String> = self.folders.iter().filter(|f| f.apps.is_empty()).map(|f| format!("folder:{}", f.id)).collect();
+        self.folders.retain(|f| !f.apps.is_empty());
+        self.order.retain(|x| !emptied.contains(x));
+        self.pinned.retain(|x| !emptied.contains(x));
     }
 }
 
-/// Your apps in your order (new apps at the end), without hidden ones.
-fn arranged(all: &[App], arr: &Arrangement) -> Vec<usize> {
-    let mut idx: Vec<usize> = arr.order.iter().filter_map(|id| all.iter().position(|a| &a.id == id)).collect();
-    for i in 0..all.len() {
-        if !idx.contains(&i) {
-            idx.push(i);
+/// A tile on Home or in the Apps grid: an app or a folder.
+enum Entry<'a> {
+    App(&'a App),
+    Folder(FolderRef),
+}
+
+impl Entry<'_> {
+    fn id(&self) -> String {
+        match self {
+            Entry::App(a) => a.id.clone(),
+            Entry::Folder(f) => format!("folder:{}", f.id),
         }
     }
-    idx.retain(|i| !arr.hidden.contains(&all[*i].id));
-    idx
+
+    fn tile(&self) -> (String, String, Act) {
+        match self {
+            Entry::App(a) => (a.name.clone(), String::new(), Act::App(app_ref(a))),
+            Entry::Folder(f) => (f.name.clone(), String::new(), Act::Folder(f.clone())),
+        }
+    }
 }
 
-/// Moves an app one place left or right in Your apps, saving the new order.
-pub fn move_app(id: &str, delta: i32) {
+fn folder_ref(all: &[App], arr: &Arrangement, f: &Folder) -> FolderRef {
+    let apps = f.apps.iter().filter(|id| !arr.hidden.contains(id)).filter_map(|id| all.iter().find(|a| &a.id == id)).map(app_ref).collect();
+    FolderRef { id: f.id.clone(), name: f.name.clone(), apps }
+}
+
+/// Applies the arrangement to the installed apps (Arranging.kt's arrange): your order first, new
+/// apps at the end, hidden apps and apps inside folders left out.
+fn entries<'a>(all: &'a [App], arr: &Arrangement) -> Vec<Entry<'a>> {
+    let in_folders: Vec<&String> = arr.folders.iter().flat_map(|f| f.apps.iter()).collect();
+    let mut available: Vec<Entry> = Vec::new();
+    for a in all {
+        if !arr.hidden.contains(&a.id) && !in_folders.contains(&&a.id) {
+            available.push(Entry::App(a));
+        }
+    }
+    for f in &arr.folders {
+        available.push(Entry::Folder(folder_ref(all, arr, f)));
+    }
+    let mut out = Vec::new();
+    for id in &arr.order {
+        if let Some(i) = available.iter().position(|e| &e.id() == id) {
+            out.push(available.remove(i));
+        }
+    }
+    out.extend(available);
+    out
+}
+
+/// Moves a tile one place left or right among your tiles, saving the new order.
+pub fn move_entry(id: &str, delta: i32) {
     let all = apps();
     let mut arr = Arrangement::load();
-    let mut ids: Vec<String> = arranged(&all, &arr).into_iter().map(|i| all[i].id.clone()).collect();
+    let mut ids: Vec<String> = entries(&all, &arr).iter().map(Entry::id).collect();
     if let Some(from) = ids.iter().position(|x| x == id) {
         let to = (from as i32 + delta).clamp(0, ids.len() as i32 - 1) as usize;
         let x = ids.remove(from);
@@ -228,6 +309,82 @@ pub fn hidden_apps() -> Vec<AppRef> {
     let all = apps();
     let arr = Arrangement::load();
     all.iter().filter(|a| arr.hidden.contains(&a.id)).map(app_ref).collect()
+}
+
+/// Folders, for "Add to folder": (id, name).
+pub fn folders() -> Vec<(String, String)> {
+    Arrangement::load().folders.into_iter().map(|f| (f.id, f.name)).collect()
+}
+
+/// An open folder's current contents, or None if it's gone.
+pub fn folder(id: &str) -> Option<FolderRef> {
+    let all = apps();
+    let arr = Arrangement::load();
+    arr.folders.iter().find(|f| f.id == id).map(|f| folder_ref(&all, &arr, f))
+}
+
+/// The folder an app is in, if any.
+pub fn folder_of(app: &str) -> Option<String> {
+    Arrangement::load().folders.into_iter().find(|f| f.apps.iter().any(|x| x == app)).map(|f| f.id)
+}
+
+/// Adds an app to a folder, or to a new folder that takes the app's place when `folder` is None
+/// (Arranging.kt's addToFolder).
+pub fn add_to_folder(app: &str, folder: Option<&str>) {
+    let all = apps();
+    let mut arr = Arrangement::load();
+    let current: Vec<String> = entries(&all, &arr).iter().map(Entry::id).collect();
+    arr.without_in_folders(app);
+    match folder {
+        Some(id) => {
+            if let Some(f) = arr.folders.iter_mut().find(|f| f.id == id) {
+                f.apps.push(app.to_string());
+            }
+        }
+        None => {
+            let id = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+            let name = format!("Folder {}", arr.folders.len() + 1);
+            let key = format!("folder:{id}");
+            let mut order: Vec<String> = current.iter().map(|x| if x == app { key.clone() } else { x.clone() }).collect();
+            if !order.contains(&key) {
+                order.push(key);
+            }
+            order.extend(arr.hidden.iter().cloned());
+            arr.order = order;
+            arr.folders.push(Folder { id, name, apps: vec![app.to_string()] });
+        }
+    }
+    arr.save();
+}
+
+/// Takes an app out of its folder; it goes back among your apps.
+pub fn remove_from_folder(app: &str) {
+    let mut arr = Arrangement::load();
+    arr.without_in_folders(app);
+    arr.save();
+}
+
+pub fn rename_folder(id: &str, name: &str) {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name = name.trim();
+    if name.is_empty() {
+        return;
+    }
+    let mut arr = Arrangement::load();
+    if let Some(f) = arr.folders.iter_mut().find(|f| f.id == id) {
+        f.name = name.to_string();
+    }
+    arr.save();
+}
+
+/// Removes a folder; its apps go back to Home.
+pub fn delete_folder(id: &str) {
+    let mut arr = Arrangement::load();
+    let key = format!("folder:{id}");
+    arr.folders.retain(|f| f.id != id);
+    arr.order.retain(|x| *x != key);
+    arr.pinned.retain(|x| *x != key);
+    arr.save();
 }
 
 /// Running apps, from shift-display: (id, title).
@@ -259,12 +416,20 @@ pub fn home_rows() -> Vec<Row> {
     let all = apps();
     let arr = Arrangement::load();
     let mut rows = Vec::new();
-    let pinned: Vec<&App> = arr.pinned.iter().filter_map(|id| all.iter().find(|a| &a.id == id)).collect();
+    let mine = entries(&all, &arr);
+    // Pinned tiles: apps (even ones inside folders) and folders.
+    let pinned: Vec<(String, String, Act)> = arr
+        .pinned
+        .iter()
+        .filter_map(|id| match id.strip_prefix("folder:") {
+            Some(fid) => arr.folders.iter().find(|f| f.id == fid).map(|f| Entry::Folder(folder_ref(&all, &arr, f)).tile()),
+            None => all.iter().find(|a| &a.id == id && !arr.hidden.contains(&a.id)).map(|a| Entry::App(a).tile()),
+        })
+        .collect();
     if !pinned.is_empty() {
-        rows.push(row("Pinned", 0, false, app_tiles(&pinned)));
+        rows.push(row("Pinned", 0, false, pinned));
     }
-    let mine: Vec<&App> = arranged(&all, &arr).into_iter().map(|i| &all[i]).collect();
-    rows.push(row("Your apps", 0, false, app_tiles(&mine)));
+    rows.push(row("Your apps", 0, false, mine.iter().map(Entry::tile).collect()));
     let run = running();
     if !run.is_empty() {
         rows.push(row("Running", 0, false, run.into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect()));
@@ -272,13 +437,12 @@ pub fn home_rows() -> Vec<Row> {
     rows
 }
 
-/// The Apps tab: every app that isn't hidden, in your order, as a grid (rows without titles).
+/// The Apps tab: your apps and folders in your order, as a grid (rows without titles).
 pub fn app_rows(columns: usize) -> Vec<Row> {
     let all = apps();
     let arr = Arrangement::load();
-    let all: Vec<App> = arranged(&all, &arr).into_iter().map(|i| all[i].clone_app()).collect();
-    let refs: Vec<&App> = all.iter().collect();
-    refs.chunks(columns.max(1)).map(|c| row("", 0, false, app_tiles(c))).collect()
+    let tiles: Vec<(String, String, Act)> = entries(&all, &arr).iter().map(Entry::tile).collect();
+    tiles.chunks(columns.max(1)).map(|c| row("", 0, false, c.to_vec())).collect()
 }
 
 /// "The.Matrix.1999.1080p.BluRay" → "The Matrix (1999)".
@@ -616,19 +780,14 @@ pub fn act(a: &Act) {
             }
             let _ = Command::new("sh").arg("-c").arg(cmd.trim()).spawn();
         }
+        Act::Folder(_) => {}
         Act::Play(path) => {
             let _ = Command::new("mpv").args(["--fs", "--save-position-on-quit", "--hwdec=auto-safe", "--force-window=yes"]).arg(path).spawn();
         }
     }
 }
 
-impl App {
-    fn clone_app(&self) -> App {
-        App { id: self.id.clone(), icon: self.icon.clone(), art: self.art.clone(), name: self.name.clone(), exec: self.exec.clone(), shift: self.shift, categories: self.categories.clone() }
-    }
-}
-
-/// Pins or unpins an app on Home.
+/// Pins or unpins a tile (an app id, or "folder:<id>") on Home.
 pub fn toggle_pin(id: &str) {
     let mut arr = Arrangement::load();
     if let Some(i) = arr.pinned.iter().position(|x| x == id) {
@@ -649,6 +808,7 @@ pub fn set_hidden(id: &str, hidden: bool) {
     if hidden {
         arr.hidden.push(id.to_string());
         arr.pinned.retain(|x| x != id);
+        arr.without_in_folders(id);
     }
     arr.save();
 }

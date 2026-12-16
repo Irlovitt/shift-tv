@@ -69,6 +69,7 @@ const TABS: [&str; 7] = ["Home", "Movies", "Shows", "Music", "Live TV", "Games",
 pub enum Act {
     Window(String),
     App(data::AppRef),
+    Folder(data::FolderRef),
     Play(String),
 }
 
@@ -90,12 +91,18 @@ enum Focus {
     Rows(usize, usize),
     /// Button row and button within it.
     Panel(usize, usize),
-    /// Holding OK on a tile at (row, col): its options, with the highlighted one.
-    Options(usize, usize, usize),
+    /// Holding OK on a tile: its options (State's target), with the highlighted one.
+    Options(usize),
+    /// Add to folder: New folder, each folder, Cancel.
+    Pick(usize),
+    /// Rename folder: 0 the name, 1 Save, 2 Cancel.
+    Rename(usize),
     /// The Apps tab's Hidden apps list.
     Hidden(usize),
     /// Moving the tile at (row, col) with left and right.
     Moving(usize, usize),
+    /// A tile inside the open folder.
+    Folder(usize),
 }
 
 struct State {
@@ -103,6 +110,14 @@ struct State {
     rows: Vec<Row>,
     focus: Focus,
     before_panel: Focus,
+    /// The tile whose options are open, and where the highlight goes back to afterwards.
+    target: Option<Act>,
+    back: Focus,
+    /// The open folder (FolderView), and the tile it was opened from.
+    folder: Option<data::FolderRef>,
+    folder_back: Focus,
+    /// The name being typed in Rename folder.
+    edit: String,
 }
 
 fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
@@ -122,8 +137,14 @@ fn apps_columns() -> usize {
     APPS_COLUMNS.with(|c| c.get())
 }
 
+/// How many fit across an open folder (96dp each side).
+fn folder_columns() -> usize {
+    FOLDER_COLUMNS.with(|c| c.get())
+}
+
 thread_local! {
     static APPS_COLUMNS: std::cell::Cell<usize> = const { std::cell::Cell::new(6) };
+    static FOLDER_COLUMNS: std::cell::Cell<usize> = const { std::cell::Cell::new(5) };
     static ART: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, slint::Image>> = Default::default();
 }
 
@@ -141,15 +162,84 @@ fn art(path: &Option<std::path::PathBuf>) -> Option<slint::Image> {
     })
 }
 
-/// Options when OK is held on a tile (AppOptionsDialog): what's listed, in Fire TV's order.
-fn options_for(st: &State, r: usize, c: usize) -> Vec<&'static str> {
-    let Some((_, _, Act::App(a))) = st.rows.get(r).and_then(|row| row.tiles.get(c)) else { return vec![] };
-    let mut v = vec!["Open", if data::is_pinned(&a.id) { "Unpin from Home" } else { "Pin to Home" }];
-    // Moving works in Your apps and the Apps tab, where your order shows.
-    if (st.tab == 0 && st.rows[r].title == "Your apps") || st.tab == 6 {
-        v.push("Move");
+/// A tile for the screen: an app's picture, or a folder's first four apps (FolderArt).
+fn tile_model(label: &str, sub: &str, act: &Act) -> Tile {
+    let (img, banner) = match act {
+        Act::App(app) => (art(&app.art), app.banner),
+        _ => (None, false),
+    };
+    let previews: Vec<slint::Image> = match act {
+        Act::Folder(f) => f.apps.iter().take(4).map(|a| art(&a.art).unwrap_or_default()).collect(),
+        _ => vec![],
+    };
+    Tile {
+        label: label.into(),
+        sub: sub.into(),
+        has_art: img.is_some(),
+        art: img.unwrap_or_default(),
+        banner,
+        folder: matches!(act, Act::Folder(_)),
+        previews: ModelRc::new(VecModel::from(previews)),
     }
-    v.extend(["Add to folder", "Hide", "Cancel"]);
+}
+
+/// The tile under a highlight: one in the rows, or one inside the open folder.
+fn tile_at(st: &State, f: Focus) -> Option<Act> {
+    match f {
+        Focus::Rows(r, c) | Focus::Moving(r, c) => st.rows.get(r).and_then(|row| row.tiles.get(c)).map(|t| t.2.clone()),
+        Focus::Folder(i) => st.folder.as_ref().and_then(|f| f.apps.get(i)).map(|a| Act::App(a.clone())),
+        _ => None,
+    }
+}
+
+/// How a tile is named in the saved arrangement.
+fn entry_id(a: &Act) -> Option<String> {
+    match a {
+        Act::App(a) => Some(a.id.clone()),
+        Act::Folder(f) => Some(format!("folder:{}", f.id)),
+        _ => None,
+    }
+}
+
+/// Options when OK is held on a tile (AppOptionsDialog / FolderOptionsDialog), in Fire TV's order.
+fn options_for(st: &State) -> Vec<&'static str> {
+    // Moving works in Your apps and the Apps tab, where your order shows.
+    let movable = match st.back {
+        Focus::Rows(r, _) => (st.tab == 0 && st.rows.get(r).is_some_and(|row| row.title == "Your apps")) || st.tab == 6,
+        _ => false,
+    };
+    let pin = |id: &str| if data::is_pinned(id) { "Unpin from Home" } else { "Pin to Home" };
+    match &st.target {
+        Some(Act::App(a)) => {
+            let mut v = vec!["Open", pin(&a.id)];
+            if movable {
+                v.push("Move");
+            }
+            if data::folder_of(&a.id).is_some() {
+                v.extend(["Move to another folder", "Remove from folder"]);
+            } else {
+                v.push("Add to folder");
+            }
+            v.extend(["Hide", "Cancel"]);
+            v
+        }
+        Some(Act::Folder(f)) => {
+            let mut v = vec!["Open", pin(&format!("folder:{}", f.id))];
+            if movable {
+                v.push("Move");
+            }
+            v.extend(["Rename", "Remove folder (apps go back to Home)", "Cancel"]);
+            v
+        }
+        _ => vec![],
+    }
+}
+
+/// Add to folder's list: New folder, each folder, Cancel.
+fn pick_items() -> Vec<String> {
+    let mut v = vec!["New folder".to_string()];
+    v.extend(data::folders().into_iter().map(|(_, n)| n));
+    v.push("Cancel".into());
     v
 }
 
@@ -198,6 +288,7 @@ fn render(ui: &Shell, st: &State, message: &str) {
     let w = ui.window().size().width as f32 / ui.window().scale_factor();
     if w > 0.0 {
         APPS_COLUMNS.with(|c| c.set((((w - 96.0 - 54.0 + 16.0) / 216.0).floor() as usize).max(1)));
+        FOLDER_COLUMNS.with(|c| c.set((((w - 192.0 + 16.0) / 216.0).floor() as usize).max(1)));
     }
     let mut y = rows_top(st, st.rows.is_empty());
     let model: Vec<TileRow> = st
@@ -209,18 +300,7 @@ fn render(ui: &Shell, st: &State, message: &str) {
                 kind: r.kind,
                 style: if r.divider { 1 } else { 0 },
                 y: y,
-                tiles: ModelRc::new(VecModel::from(
-                    r.tiles
-                        .iter()
-                        .map(|(l, s, a)| {
-                            let (img, banner) = match a {
-                                Act::App(app) => (art(&app.art), app.banner),
-                                _ => (None, false),
-                            };
-                            Tile { label: l.into(), sub: s.into(), has_art: img.is_some(), art: img.unwrap_or_default(), banner }
-                        })
-                        .collect::<Vec<_>>(),
-                )),
+                tiles: ModelRc::new(VecModel::from(r.tiles.iter().map(|(l, s, a)| tile_model(l, s, a)).collect::<Vec<_>>())),
             };
             y += row_height(r);
             row
@@ -236,50 +316,88 @@ fn render(ui: &Shell, st: &State, message: &str) {
     update_focus(ui, st);
 }
 
+fn set_dialog(ui: &Shell, title: &str, items: Vec<SharedString>, index: i32) {
+    ui.set_dialog_title(title.into());
+    ui.set_dialog_items(ModelRc::new(VecModel::from(items)));
+    ui.set_dialog_index(index);
+    ui.set_dialog_has_field(false);
+    ui.set_dialog_open(true);
+}
+
 fn update_focus(ui: &Shell, st: &State) {
-    let (top, row, col) = match st.focus {
+    // While a dialog is open, the tile it's about keeps its highlight underneath.
+    let shown = match st.focus {
+        Focus::Options(_) | Focus::Pick(_) | Focus::Rename(_) => st.back,
+        f => f,
+    };
+    let (top, row, col) = match shown {
         Focus::Top(i) => (i as i32, -1, 0),
-        Focus::Header => (-1, -1, 0),
-        Focus::Rows(r, c) => (-1, r as i32, c as i32),
-        Focus::Panel(..) | Focus::Hidden(_) => (-1, -1, 0),
-        Focus::Options(r, c, _) | Focus::Moving(r, c) => (-1, r as i32, c as i32),
+        Focus::Rows(r, c) | Focus::Moving(r, c) => (-1, r as i32, c as i32),
+        _ => (-1, -1, 0),
     };
     ui.set_moving(matches!(st.focus, Focus::Moving(..)));
-    // Hold-OK options, or the Hidden apps list.
+    ui.set_typing(matches!(st.focus, Focus::Rename(_)));
+    let title_of = |a: &Option<Act>| match a {
+        Some(Act::App(a)) => a.name.clone(),
+        Some(Act::Folder(f)) => f.name.clone(),
+        _ => String::new(),
+    };
     match st.focus {
-        Focus::Options(r, c, i) => {
-            let title = st.rows.get(r).and_then(|row| row.tiles.get(c)).map(|t| t.0.clone()).unwrap_or_default();
-            ui.set_dialog_title(title.into());
-            ui.set_dialog_items(ModelRc::new(VecModel::from(options_for(st, r, c).into_iter().map(SharedString::from).collect::<Vec<_>>())));
-            ui.set_dialog_index(i as i32);
-            ui.set_dialog_open(true);
+        Focus::Options(i) => {
+            let items = options_for(st).into_iter().map(SharedString::from).collect();
+            set_dialog(ui, &title_of(&st.target), items, i as i32);
+        }
+        Focus::Pick(i) => set_dialog(ui, "Add to folder", pick_items().into_iter().map(SharedString::from).collect(), i as i32),
+        Focus::Rename(i) => {
+            // NameDialog: the name in a box, then Save and Cancel.
+            set_dialog(ui, "Rename folder", vec!["Save".into(), "Cancel".into()], i as i32 - 1);
+            ui.set_dialog_has_field(true);
+            ui.set_dialog_field(st.edit.as_str().into());
         }
         Focus::Hidden(i) => {
-            ui.set_dialog_title("Hidden apps".into());
             let mut items: Vec<SharedString> = data::hidden_apps().into_iter().map(|a| SharedString::from(format!("Show {}", a.name))).collect();
             items.push("Close".into());
-            ui.set_dialog_items(ModelRc::new(VecModel::from(items)));
-            ui.set_dialog_index(i as i32);
-            ui.set_dialog_open(true);
+            set_dialog(ui, "Hidden apps", items, i as i32);
         }
         _ => ui.set_dialog_open(false),
     }
+    // FolderView: the folder's name and its apps over everything else.
+    match &st.folder {
+        Some(f) => {
+            ui.set_folder_open(true);
+            ui.set_folder_title(f.name.as_str().into());
+            ui.set_folder_columns(folder_columns() as i32);
+            let tiles: Vec<Tile> = f.apps.iter().map(|a| tile_model(&a.name, "", &Act::App(a.clone()))).collect();
+            ui.set_folder_tiles(ModelRc::new(VecModel::from(tiles)));
+            ui.set_folder_sel(match shown {
+                Focus::Folder(i) => i as i32,
+                _ => -1,
+            });
+        }
+        None => ui.set_folder_open(false),
+    }
     ui.set_header_selected(st.focus == Focus::Header);
-    // Home's banner describes the highlighted app, like on Fire TV.
+    // Home's banner describes the highlighted tile, like on Fire TV.
     let user = user_name();
-    match st.focus {
-        Focus::Rows(r, c) if st.tab == 0 => {
-            let tile = st.rows.get(r).and_then(|row| row.tiles.get(c));
-            let name = tile.map(|t| t.0.clone()).unwrap_or_default();
+    match (shown, tile_at(st, shown)) {
+        (Focus::Rows(..) | Focus::Moving(..), Some(Act::App(a))) if st.tab == 0 => {
+            ui.set_banner_title(a.name.as_str().into());
+            ui.set_banner_sub("Press OK to open \u{00b7} hold OK for options".into());
+            let img = art(&a.art);
+            ui.set_banner_has_art(img.is_some());
+            ui.set_banner_is_banner(a.banner);
+            ui.set_banner_art(img.unwrap_or_default());
+        }
+        (Focus::Rows(..) | Focus::Moving(..), Some(Act::Folder(f))) if st.tab == 0 => {
+            ui.set_banner_title(f.name.as_str().into());
+            ui.set_banner_sub(format!("{} apps", f.apps.len()).into());
+            ui.set_banner_has_art(false);
+        }
+        (Focus::Rows(..) | Focus::Moving(..), Some(Act::Window(_))) if st.tab == 0 => {
+            let name = st.rows.get(row as usize).and_then(|r| r.tiles.get(col as usize)).map(|t| t.0.clone()).unwrap_or_default();
             ui.set_banner_title(name.into());
             ui.set_banner_sub("Press OK to open \u{00b7} hold OK for options".into());
-            let (img, banner) = match tile.map(|t| &t.2) {
-                Some(Act::App(a)) => (art(&a.art), a.banner),
-                _ => (None, false),
-            };
-            ui.set_banner_has_art(img.is_some());
-            ui.set_banner_is_banner(banner);
-            ui.set_banner_art(img.unwrap_or_default());
+            ui.set_banner_has_art(false);
         }
         _ => {
             let mut n = user.chars();
@@ -293,7 +411,12 @@ fn update_focus(ui: &Shell, st: &State) {
     ui.set_sel_row(row);
     ui.set_sel_col(col);
     // The chosen row moves to the top, like the Games tab on Fire TV.
-    let scroll: f32 = if row > 0 { rows_top(st, false) + st.rows[..row as usize].iter().map(row_height).sum::<f32>() } else { 0.0 };
+    // Behind an open folder, the page stays where it was.
+    let scroll_row = match (shown, st.folder_back) {
+        (Focus::Folder(_), Focus::Rows(r, _)) => r as i32,
+        _ => row,
+    };
+    let scroll: f32 = if scroll_row > 0 { rows_top(st, false) + st.rows[..scroll_row as usize].iter().map(row_height).sum::<f32>() } else { 0.0 };
     ui.set_scroll(scroll);
     ui.set_panel_open(matches!(st.focus, Focus::Panel(..)));
     if let Focus::Panel(r, c) = st.focus {
@@ -304,6 +427,11 @@ fn update_focus(ui: &Shell, st: &State) {
     }
 }
 
+/// Typed text Shift accepts in a name: no control keys or the keyboard's special keys.
+fn typed(s: &str) -> Option<&str> {
+    (!s.is_empty() && s.chars().all(|c| !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c))).then_some(s)
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let ui = Shell::new()?;
     ui.window().set_fullscreen(true);
@@ -312,7 +440,17 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_avatar(user.chars().next().unwrap_or('S').to_uppercase().to_string().into());
 
     let (rows, msg) = rows_for(0);
-    let st = Rc::new(RefCell::new(State { tab: 0, rows, focus: Focus::Top(1), before_panel: Focus::Top(1) }));
+    let st = Rc::new(RefCell::new(State {
+        tab: 0,
+        rows,
+        focus: Focus::Top(1),
+        before_panel: Focus::Top(1),
+        target: None,
+        back: Focus::Top(1),
+        folder: None,
+        folder_back: Focus::Top(1),
+        edit: String::new(),
+    }));
     render(&ui, &st.borrow(), msg);
 
     let ui_w = ui.as_weak();
@@ -321,10 +459,19 @@ fn main() -> Result<(), slint::PlatformError> {
         let ui = ui_w.unwrap();
         ui.set_panel_note(SharedString::default());
         let mut st = st2.borrow_mut();
+        let st = &mut *st;
         let gear = TABS.len() + 1;
         let mut reload = false;
         let focus = st.focus;
-        st.focus = match (focus, k.as_str()) {
+        // Backspace erases while typing a name; everywhere else it's Back.
+        let k = match (k.as_str(), focus) {
+            ("erase", Focus::Rename(_)) => "erase",
+            ("erase", _) => "back",
+            (k, _) => k,
+        };
+        let cols = folder_columns();
+        let folder_len = st.folder.as_ref().map(|f| f.apps.len()).unwrap_or(0);
+        st.focus = match (focus, k) {
             // Top bar: tabs open as soon as they're highlighted, like on Fire TV.
             (Focus::Top(i), "left") => Focus::Top(i.saturating_sub(1)),
             (Focus::Top(i), "right") => Focus::Top((i + 1).min(gear)),
@@ -356,47 +503,130 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
             (Focus::Hidden(_), _) => focus,
-            // Hold OK: the tile's options.
-            (Focus::Rows(r, c), "hold") if !options_for(&st, r, c).is_empty() => Focus::Options(r, c, 0),
-            (Focus::Options(r, c, i), "up") => Focus::Options(r, c, i.saturating_sub(1)),
-            (Focus::Options(r, c, i), "down") => Focus::Options(r, c, (i + 1).min(options_for(&st, r, c).len() - 1)),
-            (Focus::Options(r, c, _), "back") => Focus::Rows(r, c),
-            (Focus::Options(r, c, i), "ok") => {
-                let choice = options_for(&st, r, c).get(i).copied().unwrap_or("Cancel");
-                let app = match st.rows.get(r).and_then(|row| row.tiles.get(c)) {
-                    Some((_, _, Act::App(a))) => Some(a.clone()),
-                    _ => None,
-                };
-                match (choice, app) {
+            // Hold OK on a tile (in the rows or inside a folder): its options.
+            (Focus::Rows(..) | Focus::Folder(_), "hold") => match tile_at(st, focus) {
+                Some(a @ (Act::App(_) | Act::Folder(_))) => {
+                    st.target = Some(a);
+                    st.back = focus;
+                    Focus::Options(0)
+                }
+                _ => focus,
+            },
+            (Focus::Options(i), "up") => Focus::Options(i.saturating_sub(1)),
+            (Focus::Options(i), "down") => Focus::Options((i + 1).min(options_for(st).len().saturating_sub(1))),
+            (Focus::Options(_), "back") => st.back,
+            (Focus::Options(i), "ok") => {
+                let choice = options_for(st).get(i).copied().unwrap_or("Cancel");
+                let target = st.target.clone();
+                let id = target.as_ref().and_then(entry_id).unwrap_or_default();
+                match (choice, target) {
+                    ("Open", Some(Act::Folder(f))) => {
+                        st.folder = Some(f);
+                        st.folder_back = st.back;
+                        Focus::Folder(0)
+                    }
                     ("Open", Some(a)) => {
-                        data::act(&Act::App(a));
-                        Focus::Rows(r, c)
+                        data::act(&a);
+                        st.back
                     }
-                    ("Pin to Home" | "Unpin from Home", Some(a)) => {
-                        data::toggle_pin(&a.id);
+                    ("Pin to Home" | "Unpin from Home", _) => {
+                        data::toggle_pin(&id);
                         reload = true;
-                        Focus::Rows(r, c)
+                        st.back
                     }
-                    ("Move", Some(_)) => Focus::Moving(r, c),
-                    ("Hide", Some(a)) => {
+                    ("Move", _) => match st.back {
+                        Focus::Rows(r, c) => Focus::Moving(r, c),
+                        b => b,
+                    },
+                    ("Add to folder" | "Move to another folder", _) => Focus::Pick(0),
+                    ("Remove from folder", Some(Act::App(a))) => {
+                        data::remove_from_folder(&a.id);
+                        reload = true;
+                        st.back
+                    }
+                    ("Hide", Some(Act::App(a))) => {
                         data::set_hidden(&a.id, true);
                         reload = true;
-                        Focus::Rows(r, c)
+                        st.back
                     }
-                    ("Add to folder", _) => {
-                        ui.set_dialog_title("Folders are coming to Shift for Linux next".into());
-                        return;
+                    ("Rename", Some(Act::Folder(f))) => {
+                        st.edit = f.name.clone();
+                        Focus::Rename(0)
                     }
-                    _ => Focus::Rows(r, c),
+                    ("Remove folder (apps go back to Home)", Some(Act::Folder(f))) => {
+                        data::delete_folder(&f.id);
+                        reload = true;
+                        st.back
+                    }
+                    _ => st.back,
                 }
             }
-            (Focus::Options(..), _) => focus,
+            (Focus::Options(_), _) => focus,
+            // Add to folder: a new folder takes the app's place; or one you already have.
+            (Focus::Pick(i), "up") => Focus::Pick(i.saturating_sub(1)),
+            (Focus::Pick(i), "down") => Focus::Pick((i + 1).min(pick_items().len() - 1)),
+            (Focus::Pick(_), "back") => st.back,
+            (Focus::Pick(i), "ok") => {
+                let folders = data::folders();
+                if let Some(Act::App(a)) = &st.target {
+                    if i == 0 {
+                        data::add_to_folder(&a.id, None);
+                        reload = true;
+                    } else if let Some((fid, _)) = folders.get(i - 1) {
+                        data::add_to_folder(&a.id, Some(fid));
+                        reload = true;
+                    }
+                }
+                st.back
+            }
+            (Focus::Pick(_), _) => focus,
+            // Rename folder: type the name; Save or Cancel.
+            (Focus::Rename(i), "up") => Focus::Rename(i.saturating_sub(1)),
+            (Focus::Rename(i), "down") => Focus::Rename((i + 1).min(2)),
+            (Focus::Rename(_), "back") => st.back,
+            (Focus::Rename(_), "erase") => {
+                st.edit.pop();
+                focus
+            }
+            (Focus::Rename(i), "ok") => {
+                if i < 2 {
+                    if let Some(Act::Folder(f)) = &st.target {
+                        data::rename_folder(&f.id, &st.edit);
+                        reload = true;
+                    }
+                }
+                st.back
+            }
+            (Focus::Rename(_), k) => {
+                if let Some(t) = k.strip_prefix("char:").and_then(typed) {
+                    if st.edit.chars().count() + t.chars().count() <= 30 {
+                        st.edit.push_str(t);
+                    }
+                }
+                focus
+            }
+            // Inside a folder: a grid of its apps; Back closes it.
+            (Focus::Folder(i), "left") => Focus::Folder(i.saturating_sub(1)),
+            (Focus::Folder(i), "right") => Focus::Folder((i + 1).min(folder_len.saturating_sub(1))),
+            (Focus::Folder(i), "up") if i >= cols => Focus::Folder(i - cols),
+            (Focus::Folder(i), "down") if i + cols < folder_len => Focus::Folder(i + cols),
+            (Focus::Folder(i), "down") if i / cols < folder_len.saturating_sub(1) / cols => Focus::Folder(folder_len - 1),
+            (Focus::Folder(_), "back") => {
+                st.folder = None;
+                st.folder_back
+            }
+            (Focus::Folder(_), "ok") => {
+                if let Some(a) = tile_at(st, focus) {
+                    data::act(&a);
+                }
+                focus
+            }
+            (Focus::Folder(_), _) => focus,
             // Moving a tile: left and right move it, OK or Back drops it (saved as you go).
             (Focus::Moving(r, c), "left" | "right") => {
-                let delta = if k.as_str() == "left" { -1 } else { 1 };
-                if let Some((_, _, Act::App(a))) = st.rows.get(r).and_then(|row| row.tiles.get(c)) {
-                    let id = a.id.clone();
-                    data::move_app(&id, delta);
+                let delta = if k == "left" { -1 } else { 1 };
+                if let Some(id) = tile_at(st, focus).as_ref().and_then(entry_id) {
+                    data::move_entry(&id, delta);
                     reload = true;
                 }
                 let n = st.rows[r].tiles.len() as i32;
@@ -411,12 +641,18 @@ fn main() -> Result<(), slint::PlatformError> {
             (Focus::Rows(r, c), "up") => Focus::Rows(r - 1, c.min(st.rows[r - 1].tiles.len().saturating_sub(1))),
             (Focus::Rows(r, c), "down") if r + 1 < st.rows.len() => Focus::Rows(r + 1, c.min(st.rows[r + 1].tiles.len().saturating_sub(1))),
             (Focus::Rows(_, _), "back") => Focus::Top(st.tab + 1),
-            (Focus::Rows(r, c), "ok") => {
-                if let Some((_, _, a)) = st.rows.get(r).and_then(|row| row.tiles.get(c)) {
-                    data::act(a);
+            (Focus::Rows(_, _), "ok") => match tile_at(st, focus) {
+                Some(Act::Folder(f)) => {
+                    st.folder = Some(f);
+                    st.folder_back = focus;
+                    Focus::Folder(0)
                 }
-                focus
-            }
+                Some(a) => {
+                    data::act(&a);
+                    focus
+                }
+                None => focus,
+            },
             (Focus::Rows(_, _), _) => focus,
             (Focus::Panel(r, c), k) => {
                 let rows = panel_rows(&data::panel(&user_name()));
@@ -456,18 +692,30 @@ fn main() -> Result<(), slint::PlatformError> {
             st.rows = rows;
             // Keep the highlight on something that still exists.
             let clamp = |r: usize, c: usize, rows: &Vec<Row>| {
-                if rows.is_empty() { return None; }
+                if rows.is_empty() {
+                    return None;
+                }
                 let r = r.min(rows.len() - 1);
                 Some((r, c.min(rows[r].tiles.len().saturating_sub(1))))
             };
-            st.focus = match st.focus {
-                Focus::Rows(r, c) => clamp(r, c, &st.rows).map(|(r, c)| Focus::Rows(r, c)).unwrap_or(Focus::Top(st.tab + 1)),
-                Focus::Moving(r, c) => clamp(r, c, &st.rows).map(|(r, c)| Focus::Moving(r, c)).unwrap_or(Focus::Top(st.tab + 1)),
+            let fix = |f: Focus, rows: &Vec<Row>, tab: usize| match f {
+                Focus::Rows(r, c) => clamp(r, c, rows).map(|(r, c)| Focus::Rows(r, c)).unwrap_or(Focus::Top(tab + 1)),
+                Focus::Moving(r, c) => clamp(r, c, rows).map(|(r, c)| Focus::Moving(r, c)).unwrap_or(Focus::Top(tab + 1)),
                 f => f,
             };
-            render(&ui, &st, msg);
+            // An open folder shows its new contents; once it's empty or gone, it closes.
+            if let Some(f) = &st.folder {
+                st.folder = data::folder(&f.id).filter(|f| !f.apps.is_empty());
+            }
+            st.folder_back = fix(st.folder_back, &st.rows, st.tab);
+            st.focus = match (st.focus, &st.folder) {
+                (Focus::Folder(i), Some(f)) => Focus::Folder(i.min(f.apps.len() - 1)),
+                (Focus::Folder(_), None) => st.folder_back,
+                (f, _) => fix(f, &st.rows, st.tab),
+            };
+            render(&ui, st, msg);
         } else {
-            update_focus(&ui, &st);
+            update_focus(&ui, st);
         }
     });
 

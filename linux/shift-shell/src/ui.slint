@@ -5,7 +5,8 @@
 import "../fonts/Roboto-Regular.ttf";
 import "../fonts/Roboto-Medium.ttf";
 
-export struct Tile { label: string, sub: string, art: image, has-art: bool, banner: bool }
+// A folder tile shows up to four of its apps in a 2x2 grid (FolderArt).
+export struct Tile { label: string, sub: string, art: image, has-art: bool, banner: bool, folder: bool, previews: [image] }
 // kind 0: app tile (200dp 16:9, name below). kind 1: poster (130x195, one or two lines below).
 // style 0: big title (titleLarge). style 1: divider, then title (titleMedium), as in Movies/Shows/Games.
 export struct TileRow { title: string, kind: int, style: int, y: length, tiles: [Tile] }
@@ -51,7 +52,17 @@ component AppTile inherits Rectangle {
         clip: true;
         if tile.has-art && tile.banner: Image { width: parent.width; height: parent.height; source: tile.art; image-fit: cover; }
         if tile.has-art && !tile.banner: Image { x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px; source: tile.art; image-fit: contain; }
-        if !tile.has-art: Text { text: tile.label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 16px; }
+        // FolderArt: 64x36 icons, 6dp apart, two to a row, centered.
+        if tile.folder: Rectangle {
+            property <int> n: tile.previews.length;
+            property <length> cw: n >= 2 ? 134px : 64px;
+            property <length> ch: n > 2 ? 78px : 36px;
+            for p[pi] in tile.previews: Image {
+                x: (200px - cw) / 2 + mod(pi, 2) * 70px; y: (112.5px - ch) / 2 + floor(pi / 2) * 42px;
+                width: 64px; height: 36px; source: p; image-fit: contain;
+            }
+        }
+        if !tile.has-art && !tile.folder: Text { text: tile.label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 16px; }
     }
     // While moving (hold OK → Move), the tile keeps a 3dp accent outline.
     if moving: Rectangle { x: 0; y: 0; width: 200px; height: 112.5px; border-radius: 12px; border-width: 3px; border-color: Fire.accent; transform-scale: selected ? 1.05 : 1.0; }
@@ -136,6 +147,17 @@ export component Shell inherits Window {
     in property <string> dialog-title;
     in property <[string]> dialog-items;
     in property <int> dialog-index;
+    // NameDialog: a name box above the buttons (highlighted when dialog-index is -1).
+    in property <bool> dialog-has-field;
+    in property <string> dialog-field;
+    // Typing a name: printable keys and Backspace go to it.
+    in property <bool> typing;
+    // FolderView: the open folder's name and apps.
+    in property <bool> folder-open;
+    in property <string> folder-title;
+    in property <[Tile]> folder-tiles;
+    in property <int> folder-sel: -1;
+    in property <int> folder-columns: 5;
     // A button above the rows, like "Set up Movies" (with a note beside it).
     in property <string> header-button;
     in property <string> header-note;
@@ -152,7 +174,7 @@ export component Shell inherits Window {
     property <bool> held;
     keys := FocusScope {
         key-released(e) => {
-            if (e.text == Key.Return || e.text == " ") {
+            if (e.text == Key.Return || (e.text == " " && !typing)) {
                 if (!held) { key("ok"); }
                 held = false;
                 return accept;
@@ -164,12 +186,19 @@ export component Shell inherits Window {
             if (e.text == Key.RightArrow) { key("right"); return accept; }
             if (e.text == Key.UpArrow) { key("up"); return accept; }
             if (e.text == Key.DownArrow) { key("down"); return accept; }
+            if (typing && e.text != Key.Return) {
+                if (e.text == Key.Escape) { key("back"); return accept; }
+                if (e.text == Key.Backspace) { key("erase"); return accept; }
+                key("char:" + e.text);
+                return accept;
+            }
             if (e.text == Key.Return || e.text == " ") {
                 // Holding OK opens options (Fire TV's long press); a short press acts on release.
                 if (e.repeat) { if (!held) { held = true; key("hold"); } return accept; }
                 return accept;
             }
-            if (e.text == Key.Escape || e.text == Key.Backspace) { key("back"); return accept; }
+            if (e.text == Key.Escape) { key("back"); return accept; }
+            if (e.text == Key.Backspace) { key("erase"); return accept; }
             reject
         }
 
@@ -274,6 +303,27 @@ export component Shell inherits Window {
             }
         }
 
+        // FolderView: 95% background over everything, 96dp/48dp padding, the name (displaySmall), 24dp,
+        // then the apps as a grid. It scrolls to keep the highlighted row on screen.
+        if folder-open: Rectangle {
+            background: #101418f2;
+            property <length> grid-top: 48px + 44px + 24px;
+            property <length> sel-y: folder-sel < 0 ? 0px : floor(folder-sel / folder-columns) * 156.5px;
+            property <length> shift: max(0px, sel-y + 140.5px + 14px - (self.height - grid-top - 24px));
+            Text { x: 96px; y: 48px; text: folder-title; color: white; font-size: 36px; }
+            Rectangle {
+                x: 96px; y: grid-top; width: parent.width - 192px; height: parent.height - grid-top; clip: true;
+                Rectangle {
+                    x: 0; y: -shift; width: parent.width; height: 100000px;
+                    animate y { duration: 160ms; easing: ease-out; }
+                    for t[ti] in folder-tiles: AppTile {
+                        x: mod(ti, folder-columns) * 216px; y: 14px + floor(ti / folder-columns) * 156.5px;
+                        tile: t; selected: ti == folder-sel;
+                    }
+                }
+            }
+        }
+
         // Quick settings, as on Fire TV: 60% black over the screen; a 420dp panel on the right with 28dp
         // padding and 12dp between items; it scrolls to keep the highlighted button on screen.
         if panel-open: Rectangle {
@@ -333,12 +383,24 @@ export component Shell inherits Window {
         if dialog-open: Rectangle {
             background: #00000099;
             Rectangle {
-                width: 420px; height: min(600px, 24px + 28px + dialog-items.length * 50px + 24px);
+                property <length> field-h: dialog-has-field ? 50px + 10px : 0px;
+                width: 420px; height: min(600px, 24px + 28px + field-h + dialog-items.length * 50px + 24px);
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 background: Fire.panel; border-radius: 16px; clip: true;
                 Text { x: 24px; y: 24px; text: dialog-title; color: white; font-size: 22px; overflow: elide; width: parent.width - 48px; }
+                // The name box: 1dp quiet outline, 8dp corners, 12dp padding, 20sp white text and a cursor.
+                if dialog-has-field: Rectangle {
+                    x: 24px; y: 24px + 28px + 10px; width: parent.width - 48px; height: 50px;
+                    border-radius: 8px; border-width: dialog-index == -1 ? 2px : 1px;
+                    border-color: dialog-index == -1 ? white : Fire.quiet;
+                    HorizontalLayout {
+                        x: 12px; width: parent.width - 24px; alignment: start;
+                        Text { text: dialog-field; color: white; font-size: 20px; vertical-alignment: center; overflow: elide; }
+                        if dialog-index == -1: Rectangle { width: 2px; height: 24px; y: 13px; background: white; }
+                    }
+                }
                 for d[di] in dialog-items: TvButton {
-                    x: 24px; y: 24px + 28px + 10px + di * 50px; width: parent.width - 48px;
+                    x: 24px; y: 24px + 28px + 10px + field-h + di * 50px; width: parent.width - 48px;
                     label: d; selected: di == dialog-index; centered: false;
                 }
             }
