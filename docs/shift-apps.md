@@ -9,7 +9,7 @@ on the device itself who published each app before installing it.
 This document covers:
 
 1. [What a Shift app is](#1-what-a-shift-app-is)
-2. [Marking an app as Shift-ready](#2-marking-an-app-as-shift-ready)
+2. [Only Shift apps appear in Shift](#2-only-shift-apps-appear-in-shift)
 3. [The `shift.json` manifest](#3-the-shiftjson-manifest)
 4. [App lists: publishing without a store](#4-app-lists-publishing-without-a-store)
 5. [Trust levels](#5-trust-levels)
@@ -41,28 +41,39 @@ A Shift app is an ordinary app for its platform that also:
 
 One app can have both, listed together under one identity.
 
-## 2. Marking an app as Shift-ready
+## 2. Only Shift apps appear in Shift
 
-Shift lists marked apps in its **Shift apps** row, ahead of everything else installed.
+**On Linux, Shift shows Shift apps and nothing else.** Ordinary desktop apps installed on the PC
+(LibreOffice, a terminal, a desktop browser) never appear on Home, in the Apps grid or in Games, because
+they aren't built for a TV and a remote. An app appears only when its package meets every one of these:
 
-**Linux:** add to the app's `.desktop` file:
+| Requirement | Where | Rule |
+|---|---|---|
+| Installed through Flatpak | system (`/var/lib/flatpak`) or the user's (`~/.local/share/flatpak`) | |
+| Manifest | `/app/share/shift/shift.json` inside the package | `"schema": 1`; `id` equal to the Flatpak ID; a `name` |
+| TV promise | the manifest's `tv` section | `"remote": true` and `"fullscreen": true` (`"controller": true` if it also works with a game controller) |
+| Tile picture | `/app/share/shift/banner.png` inside the package | PNG, 16:9, at least 640x360 (1280x720 recommended) |
+| Publisher match | the manifest | if `publisher` is set, `id` starts with the reversed domain |
 
-```ini
-X-Shift-App=true
-# Optional: a 16:9 tile picture, PNG, at least 640x360.
-X-Shift-Art=/app/share/org.example.TubeTV/shift-banner.png
-```
+An app that has a manifest but fails a rule is left out, and Shift writes the reason to its log once
+(for example `org.example.App is not shown in Shift: banner.png must be 16:9 and at least 640x360`), so
+developers can see what to fix. An app with no manifest is simply not a Shift app and isn't mentioned.
 
-**Android / Fire TV:** add to `AndroidManifest.xml`, inside `<application>`:
+The app's desktop entry is still used to start it (its `Exec`, or `flatpak run <id>` when it has none)
+and for its `Categories` (`Game` puts it on the Games tab), but its name comes from the manifest.
+
+The `tv` promises are the developer's word that the app meets section 1. Shift can't prove them by
+looking at the package; who stands behind that word is what trust levels (sections 5 to 9) are for.
+
+**Fire TV / Android TV:** Shift's Home shows every TV app, because Fire TV apps are already built
+for the remote. Shift apps there are marked in `AndroidManifest.xml`, inside `<application>`:
 
 ```xml
 <meta-data android:name="org.shift.app" android:value="true" />
 ```
 
-Shift uses the app's `android:banner` (320x180) as its tile; Fire TV apps normally have one already.
-
-Marking alone only changes where the app appears. It says nothing about who made the app; that's what
-sections 5 to 9 are for.
+and Shift lists them in a **Shift apps** row ahead of other apps. Shift uses the app's
+`android:banner` (320x180) as its tile.
 
 ## 3. The `shift.json` manifest
 
@@ -79,6 +90,7 @@ shows **before** installing; the copy in the package must match it on `id`, `pub
   "publisher": "example.org",
   "source": "https://github.com/example/tubetv",
   "art": "https://example.org/tubetv/banner.png",
+  "tv": { "remote": true, "fullscreen": true, "controller": true },
   "permissions": ["network", "controllers"],
   "packages": {
     "linux": { "flatpak": "org.example.TubeTV", "remote": "flathub" },
@@ -92,6 +104,7 @@ shows **before** installing; the copy in the package must match it on `id`, `pub
 | `id` | Reverse-domain ID. Must start with the reversed `publisher` domain when one is given (`example.org` → `org.example.`). |
 | `publisher` | Optional. The domain that vouches for this app (section 7). |
 | `source` | Optional. The public source repository (section 6). |
+| `tv` | Required. The TV promise (section 2): `remote` and `fullscreen` must be `true`; `controller` is optional. |
 | `permissions` | What the app needs, in Shift's plain-language vocabulary (section 11). |
 | `packages` | Where to get each platform's build. |
 
@@ -334,7 +347,7 @@ Both files change only through public, reviewed commits, so every change is visi
 ### Open source on GitHub (Verified source)
 
 1. Add `shift.json` (section 3) to your repository and package.
-2. Mark the app as Shift-ready (section 2).
+2. Put `shift.json` and a 16:9 `banner.png` in `/app/share/shift/` inside the Flatpak (section 2).
 3. Build in GitHub Actions and attest the outputs:
 
 ```yaml

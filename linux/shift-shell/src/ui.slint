@@ -273,7 +273,7 @@ export component Shell inherits Window {
                     }
 
                     if moving: Text { x: 0; y: banner ? 220px : 0px; text: "Moving: press left or right, then OK to drop"; color: Fire.quiet; font-size: 16px; }
-                    if message != "": Text { x: 0; y: header-button != "" ? 56px : 0px; width: parent.width; text: message; color: Fire.quiet; font-size: 16px; wrap: word-wrap; }
+                    if message != "": Text { x: 0; y: (banner ? 220px : 0px) + (header-button != "" ? 56px : 0px); width: parent.width; text: message; color: Fire.quiet; font-size: 16px; wrap: word-wrap; }
 
                     for r[ri] in rows: Rectangle {
                         x: 0; y: r.y; width: parent.width; height: 320px;

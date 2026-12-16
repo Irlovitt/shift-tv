@@ -129,7 +129,7 @@ impl Home {
             let focused = i == self.selected;
             let (label, sub) = match e {
                 Entry::Running(w) => (window_title(w), "Running \u{00b7} press OK to return"),
-                Entry::App(k) => (self.apps[*k].name.clone(), if self.apps[*k].shift { "Shift app" } else { "" }),
+                Entry::App(k) => (self.apps[*k].name.clone(), "Shift app"),
             };
             text(&mut front, renderer, &label, 26, 0xFFFFFF, x + 20, y + TILE_H - 64, TILE_W - 40);
             if !sub.is_empty() {
@@ -146,7 +146,7 @@ impl Home {
             }
         }
         if entries.is_empty() {
-            text(&mut front, renderer, "No apps found. Install some apps and they'll appear here.", 24, 0x9AA6B2, MARGIN, top, size.w - 2 * MARGIN);
+            text(&mut front, renderer, "No Shift apps yet. Only apps made for the TV and packaged for Shift appear here.", 24, 0x9AA6B2, MARGIN, top, size.w - 2 * MARGIN);
         }
         text(&mut front, renderer, "Arrows to move \u{00b7} Enter to open \u{00b7} Home or the Super key to come back here", 20, 0x9AA6B2, MARGIN, size.h - 60, size.w - 2 * MARGIN);
 

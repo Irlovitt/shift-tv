@@ -21,11 +21,9 @@ pub const AUDIO: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav"];
 
 struct App {
     id: String,
-    icon: Option<String>,
-    art: Option<String>,
     name: String,
     exec: String,
-    shift: bool,
+    banner: PathBuf,
     categories: String,
 }
 
@@ -33,75 +31,15 @@ fn home() -> String {
     std::env::var("HOME").unwrap_or_default()
 }
 
+/// Apps Shift shows: only Shift apps (crate::shiftapp). Ordinary desktop apps never appear.
 fn apps() -> Vec<App> {
-    let h = home();
-    let mut dirs = vec![
-        "/usr/share/applications".to_string(),
-        "/usr/local/share/applications".to_string(),
-        "/var/lib/flatpak/exports/share/applications".to_string(),
-        format!("{h}/.local/share/flatpak/exports/share/applications"),
-        format!("{h}/.local/share/applications"),
-    ];
-    if let Ok(x) = std::env::var("XDG_DATA_DIRS") {
-        dirs.extend(x.split(':').filter(|d| !d.is_empty()).map(|d| format!("{d}/applications")));
-    }
-    let mut out: Vec<(String, App)> = Vec::new();
-    for d in dirs {
-        let Ok(rd) = fs::read_dir(&d) else { continue };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.extension().and_then(|x| x.to_str()) != Some("desktop") {
-                continue;
-            }
-            let id = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-            if id.starts_with("shift") || out.iter().any(|(i, _)| *i == id) {
-                continue;
-            }
-            if let Some(mut a) = parse_desktop(&p) {
-                a.id = id.clone();
-                out.push((id, a));
-            }
-        }
-    }
-    let mut v: Vec<App> = out.into_iter().map(|(_, a)| a).collect();
-    v.sort_by(|a, b| b.shift.cmp(&a.shift).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    v
+    crate::shiftapp::installed()
+        .into_iter()
+        .map(|a| App { id: a.id, name: a.name, exec: a.exec, banner: a.banner, categories: a.categories })
+        .collect()
 }
 
-fn parse_desktop(p: &Path) -> Option<App> {
-    let text = fs::read_to_string(p).ok()?;
-    let mut main = false;
-    let (mut name, mut exec, mut kind, mut cats) = (None, None, None, String::new());
-    let (mut hidden, mut shift) = (false, false);
-    let (mut icon, mut art) = (None, None);
-    for line in text.lines() {
-        let l = line.trim();
-        if l.starts_with('[') {
-            main = l == "[Desktop Entry]";
-            continue;
-        }
-        let Some((k, v)) = l.split_once('=').filter(|_| main) else { continue };
-        let v = v.trim();
-        match k.trim() {
-            "Name" if name.is_none() => name = Some(v.to_string()),
-            "Exec" if exec.is_none() => exec = Some(v.to_string()),
-            "Type" => kind = Some(v.to_string()),
-            "Categories" => cats = v.to_string(),
-            "NoDisplay" | "Hidden" if v == "true" => hidden = true,
-            "X-Shift-App" if v == "true" => shift = true,
-            "Icon" if icon.is_none() => icon = Some(v.to_string()),
-            "X-Shift-Art" => art = Some(v.to_string()),
-            _ => {}
-        }
-    }
-    if hidden || kind.as_deref() != Some("Application") {
-        return None;
-    }
-    Some(App { id: String::new(), icon, art, name: name?, exec: exec?, shift, categories: cats })
-}
-
-/// An app on a tile: what to start, and its picture. A Shift app's 16:9 banner (X-Shift-Art) fills the
-/// tile; an ordinary icon sits in the middle, as Fire TV does with app icons.
+/// An app on a tile: what to start, and its 16:9 banner, which fills the tile.
 #[derive(Clone)]
 pub struct AppRef {
     pub id: String,
@@ -112,47 +50,7 @@ pub struct AppRef {
 }
 
 fn app_ref(a: &App) -> AppRef {
-    let banner = a.art.as_ref().map(PathBuf::from).filter(|p| p.exists());
-    AppRef {
-        id: a.id.clone(),
-        name: a.name.clone(),
-        exec: a.exec.clone(),
-        banner: banner.is_some(),
-        art: banner.or_else(|| a.icon.as_deref().and_then(icon_path)),
-    }
-}
-
-/// Finds an icon by its theme name, largest first, in the places Linux keeps app icons.
-pub fn icon_path(name: &str) -> Option<PathBuf> {
-    let p = Path::new(name);
-    if p.is_absolute() {
-        return p.exists().then(|| p.to_path_buf());
-    }
-    let h = home();
-    let bases = [
-        format!("{h}/.local/share/icons/hicolor"),
-        format!("{h}/.local/share/flatpak/exports/share/icons/hicolor"),
-        "/var/lib/flatpak/exports/share/icons/hicolor".to_string(),
-        "/usr/share/icons/hicolor".to_string(),
-        "/usr/local/share/icons/hicolor".to_string(),
-    ];
-    for size in ["scalable", "512x512", "256x256", "192x192", "128x128", "96x96", "64x64", "48x48"] {
-        for b in &bases {
-            for ext in ["svg", "png"] {
-                let f = PathBuf::from(format!("{b}/{size}/apps/{name}.{ext}"));
-                if f.exists() {
-                    return Some(f);
-                }
-            }
-        }
-    }
-    for ext in ["svg", "png", "xpm"] {
-        let f = PathBuf::from(format!("/usr/share/pixmaps/{name}.{ext}"));
-        if f.exists() && ext != "xpm" {
-            return Some(f);
-        }
-    }
-    None
+    AppRef { id: a.id.clone(), name: a.name.clone(), exec: a.exec.clone(), banner: true, art: Some(a.banner.clone()) }
 }
 
 fn app_tiles(list: &[&App]) -> Vec<(String, String, Act)> {
@@ -429,7 +327,9 @@ pub fn home_rows() -> Vec<Row> {
     if !pinned.is_empty() {
         rows.push(row("Pinned", 0, false, pinned));
     }
-    rows.push(row("Your apps", 0, false, mine.iter().map(Entry::tile).collect()));
+    if !mine.is_empty() {
+        rows.push(row("Your apps", 0, false, mine.iter().map(Entry::tile).collect()));
+    }
     let run = running();
     if !run.is_empty() {
         rows.push(row("Running", 0, false, run.into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect()));

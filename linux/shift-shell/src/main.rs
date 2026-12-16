@@ -2,6 +2,7 @@
 //! shift-display, which shows it whenever Home is pressed. Apps and players open full screen in front.
 
 mod data;
+mod shiftapp;
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -122,13 +123,13 @@ struct State {
 
 fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
     match tab {
-        0 => (data::home_rows(), ""),
+        0 => (data::home_rows(), "No Shift apps yet. Only apps made for the TV and packaged for Shift appear here."),
         1 => (data::movie_rows(), "Nothing here yet? Put movies in your Videos folder or on a USB drive."),
         2 => (data::show_rows(), "Shows on USB drives or in your Videos folder appear here automatically when their files are named like \"Show S01E02\"."),
         3 => (data::music_rows(), "No music yet. Put it in your Music folder or on a USB drive."),
         4 => (vec![], "Live TV (free channels, antenna tuners and HDHomeRun) is coming to Shift for Linux next."),
-        5 => (data::games_rows(), "Built-in emulation is coming to Shift for Linux next. Game apps like Steam and RetroArch appear here."),
-        _ => (data::app_rows(apps_columns()), "No apps found."),
+        5 => (data::games_rows(), "Built-in emulation is coming to Shift for Linux next. Game apps made for Shift appear here."),
+        _ => (data::app_rows(apps_columns()), "No Shift apps yet. Only apps made for the TV and packaged for Shift appear here."),
     }
 }
 
