@@ -183,7 +183,7 @@ private fun TimeHeader(start: Long) {
     val now = System.currentTimeMillis()
     Row(Modifier.fillMaxWidth().background(Color(0xFF101418)).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)) {
         Text("Now", color = Accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(LEFT_W))
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).height(22.dp)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).height(30.dp)) {
             val w = maxWidth
             for (i in 0 until 4) {
                 val t = start + i * 30 * 60_000L
@@ -192,8 +192,10 @@ private fun TimeHeader(start: Long) {
                     modifier = Modifier.padding(start = w * (i / 4f)),
                 )
             }
+            // "Now" sits on its own strip under the times, so it never runs through them.
             val nowFrac = ((now - start).toFloat() / WINDOW_MS).coerceIn(0f, 1f)
-            Box(Modifier.padding(start = w * nowFrac).width(2.dp).fillMaxSize().background(Accent))
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(6.dp).background(Color(0x22FFFFFF), RoundedCornerShape(3.dp)))
+            Box(Modifier.align(Alignment.BottomStart).padding(start = (w * nowFrac - 5.dp).coerceAtLeast(0.dp)).size(10.dp, 6.dp).background(Accent, RoundedCornerShape(3.dp)))
         }
     }
 }
