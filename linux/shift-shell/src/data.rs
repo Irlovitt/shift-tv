@@ -303,16 +303,158 @@ pub fn games_rows() -> Vec<Row> {
     if games.is_empty() { vec![] } else { vec![row("Games and launchers", 0, true, app_tiles(&games))] }
 }
 
-/// Quick settings, as (section, label, command).
-pub const PANEL: &[(&str, &str, &str)] = &[
-    ("Volume", "Volume up", "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"),
-    ("", "Volume down", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),
-    ("", "Mute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
-    ("System", "Sleep", "systemctl suspend"),
-    ("", "Restart", "systemctl reboot"),
-    ("", "Turn off", "systemctl poweroff"),
-    ("More", "Close", ""),
-];
+/// What a Quick settings button does.
+#[derive(Clone, Copy)]
+pub enum PanelAct {
+    Run(&'static str),
+    CloseApps,
+    Close,
+    /// Ported from Fire TV but not built on Linux yet.
+    Soon,
+}
+
+/// One line of Quick settings, top to bottom.
+pub enum PanelLine {
+    Section(&'static str),
+    Profile(String),
+    Buttons(Vec<(String, PanelAct)>),
+    Stat(String, String),
+    Meter(f32, bool),
+    Text(String),
+}
+
+fn one(label: impl Into<String>, act: PanelAct) -> PanelLine {
+    PanelLine::Buttons(vec![(label.into(), act)])
+}
+
+/// Quick settings, ported from QuickPanel.kt: same sections, order and wording. Fire TV's "Fire TV
+/// settings" and "Open Fire TV home" have no Linux counterpart; a Power section takes their place.
+pub fn panel(user: &str) -> Vec<PanelLine> {
+    use PanelAct::*;
+    use PanelLine::*;
+    let mut v = vec![
+        Section("Profile"),
+        Profile(user.to_string()),
+        one(format!("Edit {user}: name, picture, PIN lock"), Soon),
+        one("Add profile", Soon),
+        Section("Volume"),
+        Buttons(vec![
+            ("\u{2212}".into(), Run("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")),
+            ("Mute".into(), Run("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")),
+            ("+".into(), Run("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+")),
+        ]),
+        Section("Sounds"),
+        one("Navigation sounds: Off", Soon),
+        Section("Home screen"),
+        one("Edit Home screen", Soon),
+        Section("Controllers and remotes"),
+        one("Pair, check battery or forget devices", Soon),
+        Section("Network"),
+        one("Network and app data use", Soon),
+        Section("Advanced"),
+        one("Advanced settings: about, customization, data, permissions, testing", Soon),
+        Section("System"),
+    ];
+    v.extend(stats());
+    v.push(one("Close apps", CloseApps));
+    v.push(one("Stats on screen: Off", Soon));
+    v.push(Section("Shift updates"));
+    v.push(Text(format!("Up to date (build {}).", option_env!("GITHUB_RUN_NUMBER").unwrap_or("dev"))));
+    v.push(one("Check for updates", Soon));
+    v.push(Section("Power"));
+    v.push(one("Sleep", Run("systemctl suspend")));
+    v.push(one("Restart", Run("systemctl reboot")));
+    v.push(one("Turn off", Run("systemctl poweroff")));
+    v.push(Section("More"));
+    v.push(one("Close", Close));
+    v
+}
+
+fn read(p: &str) -> String {
+    fs::read_to_string(p).unwrap_or_default()
+}
+
+static NET: std::sync::Mutex<Option<(std::time::Instant, u64, u64)>> = std::sync::Mutex::new(None);
+
+fn kbps(v: f64) -> String {
+    if v >= 1000.0 { format!("{:.1} Mbps", v / 1000.0) } else { format!("{} kbps", v as u64) }
+}
+
+/// The same System readout as Fire TV: memory, CPU clock, cores, network, storage, up time.
+fn stats() -> Vec<PanelLine> {
+    use PanelLine::*;
+    let mut v = Vec::new();
+    let mem = read("/proc/meminfo");
+    let field = |k: &str| mem.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
+    let (total, avail) = (field("MemTotal:") / 1024, field("MemAvailable:") / 1024);
+    if total > 0 {
+        let used = total - avail;
+        let pct = used * 100 / total;
+        v.push(Stat("Memory".into(), format!("{used} of {total} MB used ({pct}%)")));
+        v.push(Meter(pct as f32 / 100.0, pct >= 85));
+    }
+    let mut cores: Vec<u64> = Vec::new();
+    let mut max = 0u64;
+    for i in 0..256 {
+        let base = format!("/sys/devices/system/cpu/cpu{i}/cpufreq");
+        if !Path::new(&base).exists() {
+            if i > 0 { break; } else { continue; }
+        }
+        cores.push(read(&format!("{base}/scaling_cur_freq")).trim().parse::<u64>().unwrap_or(0) / 1000);
+        max = max.max(read(&format!("{base}/cpuinfo_max_freq")).trim().parse::<u64>().unwrap_or(0) / 1000);
+    }
+    if !cores.is_empty() && max > 0 {
+        let avg = cores.iter().sum::<u64>() / cores.len() as u64;
+        let pct = avg * 100 / max;
+        v.push(Stat("CPU clock speed (not usage)".into(), format!("{pct}% of max ({max} MHz)")));
+        v.push(Meter(pct as f32 / 100.0, pct >= 90));
+        v.push(Stat("Cores".into(), cores.iter().map(|c| if *c == 0 { "idle".to_string() } else { c.to_string() }).collect::<Vec<_>>().join("  ") + " MHz"));
+    } else {
+        // No frequency scaling info (some PCs and virtual machines): the speeds the processor reports.
+        let mhz: Vec<u64> = read("/proc/cpuinfo").lines().filter(|l| l.starts_with("cpu MHz")).filter_map(|l| l.split(':').nth(1)?.trim().parse::<f64>().ok()).map(|f| f as u64).collect();
+        if mhz.is_empty() {
+            v.push(Stat("CPU".into(), "Not readable on this PC".into()));
+        } else {
+            v.push(Stat("Cores".into(), mhz.iter().map(|c| c.to_string()).collect::<Vec<_>>().join("  ") + " MHz"));
+        }
+    }
+    let (mut rx, mut tx) = (0u64, 0u64);
+    for l in read("/proc/net/dev").lines().skip(2) {
+        let Some((name, rest)) = l.split_once(':') else { continue };
+        if name.trim() == "lo" { continue; }
+        let f: Vec<u64> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        if f.len() > 8 { rx += f[0]; tx += f[8]; }
+    }
+    let now = std::time::Instant::now();
+    let mut g = NET.lock().unwrap();
+    let (down, up) = match *g {
+        Some((t, r, x)) => {
+            let secs = now.duration_since(t).as_secs_f64().max(0.5);
+            ((rx.saturating_sub(r)) as f64 * 8.0 / 1000.0 / secs, (tx.saturating_sub(x)) as f64 * 8.0 / 1000.0 / secs)
+        }
+        None => (0.0, 0.0),
+    };
+    *g = Some((now, rx, tx));
+    v.push(Stat("Network".into(), format!("\u{2193} {}   \u{2191} {}", kbps(down), kbps(up))));
+    if let Ok(o) = Command::new("df").args(["-B1", "--output=avail,size", "/"]).output() {
+        let t = String::from_utf8_lossy(&o.stdout);
+        let n: Vec<f64> = t.lines().nth(1).unwrap_or("").split_whitespace().filter_map(|x| x.parse().ok()).collect();
+        if n.len() == 2 {
+            v.push(Stat("Storage".into(), format!("{:.1} GB free of {:.1} GB", n[0] / 1e9, n[1] / 1e9)));
+        }
+    }
+    let up = read("/proc/uptime").split_whitespace().next().and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0) as u64 / 60;
+    let uptime = if up < 60 { format!("{up}m") } else if up < 1440 { format!("{}h {}m", up / 60, up % 60) } else { format!("{}d {}h", up / 1440, up % 1440 / 60) };
+    v.push(Stat("Up time".into(), uptime));
+    v
+}
+
+/// Asks shift-display to close every running app.
+pub fn close_apps() {
+    for (id, _) in running() {
+        tell_display(&format!("close {id}"));
+    }
+}
 
 /// The time, like "9:41 PM".
 pub fn clock() -> String {

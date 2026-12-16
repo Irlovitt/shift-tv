@@ -303,6 +303,14 @@ impl Smallvil {
                     if let Some(w) = state.windows().into_iter().find(|w| Self::window_id(w) == id) {
                         state.show_window(&w);
                     }
+                } else if let Some(id) = cmd.strip_prefix("close ") {
+                    // Close apps (from Quick settings): ask the app to close, as its own close button would.
+                    let id: u64 = id.trim().parse().unwrap_or(0);
+                    if let Some(w) = state.windows().into_iter().find(|w| Self::window_id(w) == id) {
+                        if let Some(t) = w.toplevel() {
+                            t.send_close();
+                        }
+                    }
                 } else if cmd == "home" {
                     state.go_home();
                 }

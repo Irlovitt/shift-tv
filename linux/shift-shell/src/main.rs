@@ -12,6 +12,44 @@ slint::slint! {
     export { Shell, Tile, TileRow, PanelItem } from "src/ui.slint";
 }
 
+/// Lays out Quick settings (Fire TV spacing: 12dp between items, 8dp inside System's readout) and
+/// marks the highlighted button. Returns the items and the highlighted row's position.
+fn panel_model(lines: &[data::PanelLine], row: usize, col: usize) -> (Vec<PanelItem>, f32) {
+    use data::PanelLine::*;
+    let mut y = 28.0 + 32.0 + 12.0;
+    let mut sel_y = 0.0;
+    let mut button_row = 0;
+    let mut out = Vec::new();
+    let mut prev_stat = false;
+    for l in lines {
+        let is_stat = matches!(l, Stat(..) | Meter(..));
+        if prev_stat && is_stat {
+            y -= 4.0; // 8dp instead of 12dp between System lines
+        }
+        let (kind, text, value, buttons, sel, fraction, warn, h) = match l {
+            Section(t) => (0, t.to_string(), String::new(), vec![], -1, 0.0, false, 28.0),
+            Text(t) => (5, t.clone(), String::new(), vec![], -1, 0.0, false, 20.0),
+            Profile(name) => (4, name.clone(), String::new(), vec![], -1, 0.0, false, 80.0),
+            Buttons(bs) => {
+                let s = if button_row == row { sel_y = y; col as i32 } else { -1 };
+                button_row += 1;
+                (1, String::new(), String::new(), bs.iter().map(|(b, _)| SharedString::from(b.as_str())).collect(), s, 0.0, false, 40.0)
+            }
+            Stat(a, b) => (2, a.clone(), b.clone(), vec![], -1, 0.0, false, 36.0),
+            Meter(f, w) => (3, String::new(), String::new(), vec![], -1, *f, *w, 6.0),
+        };
+        out.push(PanelItem { kind, text: text.into(), value: value.into(), buttons: ModelRc::new(VecModel::from(buttons)), sel, fraction, warn, y });
+        y += h + 12.0;
+        prev_stat = is_stat;
+    }
+    (out, sel_y)
+}
+
+/// The buttons on each Quick settings button row.
+fn panel_rows(lines: &[data::PanelLine]) -> Vec<Vec<data::PanelAct>> {
+    lines.iter().filter_map(|l| if let data::PanelLine::Buttons(b) = l { Some(b.iter().map(|x| x.1).collect()) } else { None }).collect()
+}
+
 const TABS: [&str; 7] = ["Home", "Movies", "Shows", "Music", "Live TV", "Games", "Apps"];
 
 /// What choosing a tile does.
@@ -38,7 +76,8 @@ enum Focus {
     Top(usize),
     Header,
     Rows(usize, usize),
-    Panel(usize),
+    /// Button row and button within it.
+    Panel(usize, usize),
 }
 
 struct State {
@@ -121,7 +160,7 @@ fn update_focus(ui: &Shell, st: &State) {
         Focus::Top(i) => (i as i32, -1, 0),
         Focus::Header => (-1, -1, 0),
         Focus::Rows(r, c) => (-1, r as i32, c as i32),
-        Focus::Panel(_) => (-1, -1, 0),
+        Focus::Panel(..) => (-1, -1, 0),
     };
     ui.set_header_selected(st.focus == Focus::Header);
     // Home's banner describes the highlighted app, like on Fire TV.
@@ -145,9 +184,12 @@ fn update_focus(ui: &Shell, st: &State) {
     // The chosen row moves to the top, like the Games tab on Fire TV.
     let scroll: f32 = if row > 0 { rows_top(st, false) + st.rows[..row as usize].iter().map(row_height).sum::<f32>() } else { 0.0 };
     ui.set_scroll(scroll);
-    ui.set_panel_open(matches!(st.focus, Focus::Panel(_)));
-    if let Focus::Panel(i) = st.focus {
-        ui.set_panel_index(i as i32);
+    ui.set_panel_open(matches!(st.focus, Focus::Panel(..)));
+    if let Focus::Panel(r, c) = st.focus {
+        let lines = data::panel(&user_name());
+        let (items, sel_y) = panel_model(&lines, r, c);
+        ui.set_panel_items(ModelRc::new(VecModel::from(items)));
+        ui.set_panel_sel_y(sel_y);
     }
 }
 
@@ -155,17 +197,6 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = Shell::new()?;
     ui.window().set_fullscreen(true);
     ui.set_tabs(ModelRc::new(VecModel::from(TABS.iter().map(|t| SharedString::from(*t)).collect::<Vec<_>>())));
-    // Quick settings layout: title, then section labels and buttons with 12dp between items.
-    let mut py = 28.0 + 32.0 + 12.0;
-    let items: Vec<PanelItem> = data::PANEL
-        .iter()
-        .map(|(s, l, _)| {
-            let it = PanelItem { section: (*s).into(), label: (*l).into(), y: py };
-            py += if s.is_empty() { 40.0 + 12.0 } else { 32.0 + 40.0 + 12.0 };
-            it
-        })
-        .collect();
-    ui.set_panel_items(ModelRc::new(VecModel::from(items)));
     let user = user_name();
     ui.set_avatar(user.chars().next().unwrap_or('S').to_uppercase().to_string().into());
 
@@ -177,6 +208,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let st2 = st.clone();
     ui.on_key(move |k| {
         let ui = ui_w.unwrap();
+        ui.set_panel_note(SharedString::default());
         let mut st = st2.borrow_mut();
         let gear = TABS.len() + 1;
         let mut reload = false;
@@ -189,7 +221,7 @@ fn main() -> Result<(), slint::PlatformError> {
             (Focus::Top(i), "down") if !st.rows.is_empty() && i > 0 && i < gear => Focus::Rows(0, 0),
             (Focus::Top(i), "ok") if i == gear => {
                 st.before_panel = focus;
-                Focus::Panel(0)
+                Focus::Panel(0, 0)
             }
             (Focus::Top(i), "ok") if i > 0 && i < gear && !st.rows.is_empty() => Focus::Rows(0, 0),
             (Focus::Top(_), _) => focus,
@@ -210,19 +242,32 @@ fn main() -> Result<(), slint::PlatformError> {
                 focus
             }
             (Focus::Rows(_, _), _) => focus,
-            (Focus::Panel(i), "up") => Focus::Panel(i.saturating_sub(1)),
-            (Focus::Panel(i), "down") => Focus::Panel((i + 1).min(data::PANEL.len() - 1)),
-            (Focus::Panel(_), "back") | (Focus::Panel(_), "left") => st.before_panel,
-            (Focus::Panel(i), "ok") => {
-                let cmd = data::PANEL[i].2;
-                if cmd.is_empty() {
-                    st.before_panel
-                } else {
-                    let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
-                    focus
+            (Focus::Panel(r, c), k) => {
+                let rows = panel_rows(&data::panel(&user_name()));
+                match k {
+                    "up" if r > 0 => Focus::Panel(r - 1, c.min(rows[r - 1].len() - 1)),
+                    "down" if r + 1 < rows.len() => Focus::Panel(r + 1, c.min(rows[r + 1].len() - 1)),
+                    "left" if c > 0 => Focus::Panel(r, c - 1),
+                    "right" if c + 1 < rows[r].len() => Focus::Panel(r, c + 1),
+                    "back" => st.before_panel,
+                    "ok" => match rows[r][c] {
+                        data::PanelAct::Close => st.before_panel,
+                        data::PanelAct::Soon => {
+                            ui.set_panel_note("This part of Quick settings is coming to Shift for Linux next.".into());
+                            focus
+                        }
+                        data::PanelAct::CloseApps => {
+                            data::close_apps();
+                            focus
+                        }
+                        data::PanelAct::Run(cmd) => {
+                            let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn();
+                            focus
+                        }
+                    },
+                    _ => focus,
                 }
             }
-            (Focus::Panel(_), _) => focus,
         };
         if let Focus::Top(i) = st.focus {
             if i >= 1 && i <= TABS.len() && i - 1 != st.tab {
@@ -248,6 +293,9 @@ fn main() -> Result<(), slint::PlatformError> {
             let ui = ui_w.unwrap();
             ui.set_clock(data::clock().into());
             let mut st = st.borrow_mut();
+            if matches!(st.focus, Focus::Panel(..)) {
+                update_focus(&ui, &st);
+            }
             if st.tab == 0 && matches!(st.focus, Focus::Top(_)) {
                 let (rows, msg) = rows_for(0);
                 st.rows = rows;
@@ -255,7 +303,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         };
         tick();
-        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(5), tick);
+        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), tick);
     }
     ui.run()
 }
