@@ -152,7 +152,7 @@ class GameActivity : ComponentActivity() {
             }
             systemDirectory = File(filesDir, "system").apply { mkdirs() }.absolutePath
             savesDirectory = saveDir("saves").absolutePath
-            variables = Cores.variables(game.console).map { Variable(it.key, it.value) }.toTypedArray()
+            variables = EmulatorSettings.variables(this, game.console).map { Variable(it.key, it.value) }.toTypedArray()
             saveRAMState = sramFile().takeIf { it.exists() }?.readBytes()
             shader = ShaderConfig.Sharp
             rumbleEventsEnabled = false

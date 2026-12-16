@@ -111,6 +111,7 @@ fun GamesTab(refreshKey: Int) {
             return
         }
         when {
+            CustomEmulators.usesRetroArch(context, game.console) && retroArch != null -> if (!GameLibrary.launch(context, game)) { message = "Couldn't start RetroArch."; return }
             CustomEmulators.get(context, game.console) != null -> if (!CustomEmulators.launch(context, game)) { message = "Couldn't start the emulator app for ${game.console.label}."; return }
             Cores.builtIn(game.console) -> GameActivity.start(context, game)
             retroArch != null -> if (!GameLibrary.launch(context, game)) { message = "Couldn't start RetroArch."; return }
@@ -285,8 +286,32 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
     var confirm by remember { mutableStateOf<List<Console>?>(null) }
     var addingFor by remember { mutableStateOf<String?>(null) }
     var pickedConsole by remember { mutableStateOf<Console?>(null) }
-    if (addingFor == "console") ShiftDialog(title = "Which console?", onDismiss = { addingFor = null }, width = 560.dp) { f ->
-        Console.entries.forEachIndexed { i, c -> DialogButton(c.label, Modifier.focusRequesterIf(f, i == 0)) { pickedConsole = c; addingFor = "app" } }
+    if (addingFor == "manage") pickedConsole?.let { console ->
+        ShiftDialog(title = "${console.label} emulator", onDismiss = { addingFor = null }, width = 640.dp) { f ->
+            Text("Now: ${CustomEmulators.describe(context, console)}", color = QuietText)
+            var first = true
+            if (Cores.builtIn(console)) { DialogButton("Use Shift's built-in emulator", Modifier.focusRequesterIf(f, first)) { CustomEmulators.set(context, console, null); reload++; addingFor = null }; first = false }
+            if (console.core.isNotEmpty()) DialogButton(if (retroArch != null) "Use RetroArch" else "Use RetroArch (install it from Add games first)", Modifier.focusRequesterIf(f, first)) {
+                if (retroArch != null) { CustomEmulators.set(context, console, CustomEmulators.RETROARCH); reload++; addingFor = null }
+            }
+            DialogButton("Use another emulator app\u2026", Modifier.focusRequesterIf(f, first && console.core.isEmpty())) { addingFor = "app" }
+            if (!Cores.builtIn(console) && CustomEmulators.custom(context, console) != null) DialogButton("Go back to ${CustomEmulators.defaults[console]?.name ?: "the default"}") { CustomEmulators.set(context, console, null); reload++; addingFor = null }
+            val opts = EmulatorSettings.options(console)
+            if (opts.isNotEmpty()) {
+                Text("Built-in emulator settings", color = Accent, style = MaterialTheme.typography.labelLarge)
+                opts.forEach { o ->
+                    val now = EmulatorSettings.get(context, console, o.key) ?: o.choices.first().first
+                    val idx = o.choices.indexOfFirst { it.first == now }.coerceAtLeast(0)
+                    DialogButton("${o.label}: ${o.choices[idx].second}") {
+                        val next = o.choices[(idx + 1) % o.choices.size]
+                        EmulatorSettings.set(context, console, o.key, if (next == o.choices.first()) null else next.first); reload++
+                    }
+                    Text(o.help, color = QuietText, style = MaterialTheme.typography.labelSmall)
+                }
+                Text("Changes apply the next time a game starts.", color = QuietText, style = MaterialTheme.typography.labelSmall)
+            }
+            DialogButton("Done") { addingFor = null }
+        }
     }
     if (addingFor == "app") {
         val apps = remember { CustomEmulators.apps(context) }
@@ -308,12 +333,11 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
                 confirm = consoles
             }
         }
-        Text("Your own emulator apps", color = Accent, style = MaterialTheme.typography.labelLarge)
-        Text("Use an emulator app you've installed for a console, instead of Shift's built-in one. Shift opens your games straight in it. PlayStation 2 uses Play! (free, open source), installed automatically the first time; add another app here to use that instead.", color = QuietText)
-        CustomEmulators.all(context).forEach { (console, pkg) ->
-            DialogButton("${console.label}: ${CustomEmulators.appName(context, pkg)}  \u00b7  remove") { CustomEmulators.set(context, console, null); reload++ }
+        Text("Emulator for each console", color = Accent, style = MaterialTheme.typography.labelLarge)
+        Text("Choose what plays each console: Shift's built-in emulator (with its settings), RetroArch, or another emulator app you've installed. PlayStation 2 uses Play!, installed automatically the first time.", color = QuietText)
+        Console.entries.forEach { console ->
+            DialogButton("${console.label}: ${CustomEmulators.describe(context, console)}") { pickedConsole = console; addingFor = "manage" }
         }
-        DialogButton("Add an emulator app") { addingFor = "console" }
         if (retroArch != null) {
             DialogButton("Uninstall RetroArch", Modifier.focusRequesterIf(focus, installed.isEmpty())) {
                 runCatching {

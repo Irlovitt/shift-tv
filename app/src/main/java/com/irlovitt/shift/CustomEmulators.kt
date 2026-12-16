@@ -16,7 +16,11 @@ object CustomEmulators {
     private fun map(c: Context) = runCatching { JSONObject(prefs(c).getString("map", "{}")!!) }.getOrDefault(JSONObject())
 
     /** Your chosen app for [console], if any. */
-    fun custom(c: Context, console: Console): String? = map(c).optString(console.name).ifBlank { null }?.takeIf { installed(c, it) }
+    fun custom(c: Context, console: Console): String? = map(c).optString(console.name).ifBlank { null }?.takeIf { it != RETROARCH && installed(c, it) }
+
+    /** Marks a console as played through RetroArch instead. */
+    const val RETROARCH = "retroarch"
+    fun usesRetroArch(c: Context, console: Console) = map(c).optString(console.name) == RETROARCH
 
     /** The app Shift uses for [console]: yours, else the one Shift installed for it. */
     fun get(c: Context, console: Console): String? = custom(c, console) ?: defaults[console]?.packageName?.takeIf { installed(c, it) }
@@ -58,6 +62,16 @@ object CustomEmulators {
     }
 
     fun all(c: Context): List<Pair<Console, String>> = Console.entries.mapNotNull { con -> custom(c, con)?.let { con to it } }
+
+    /** What plays [console] now, in words. */
+    fun describe(c: Context, console: Console): String = when {
+        custom(c, console) != null -> appName(c, custom(c, console)!!)
+        usesRetroArch(c, console) -> "RetroArch"
+        Cores.builtIn(console) -> "Built in"
+        get(c, console) != null -> appName(c, get(c, console)!!)
+        defaults[console] != null -> "${defaults.getValue(console).name} (installs on first play)"
+        else -> "RetroArch"
+    }
 
     private fun installed(c: Context, pkg: String) = runCatching { c.packageManager.getPackageInfo(pkg, 0) }.isSuccess
 
