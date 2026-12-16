@@ -76,6 +76,8 @@ fun ProfilePicker(state: ShiftState) {
                 state.profiles.forEachIndexed { index, profile ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(
+                            border = focusRing(shape = CircleShape),
+                            glow = focusGlow(),
                             onClick = { state.switchProfile(profile.id) },
                             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
@@ -93,6 +95,8 @@ fun ProfilePicker(state: ShiftState) {
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Surface(
+                        border = focusRing(shape = CircleShape),
+                        glow = focusGlow(),
                         onClick = { adding = true },
                         shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),

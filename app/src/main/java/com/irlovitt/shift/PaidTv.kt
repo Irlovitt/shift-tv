@@ -111,6 +111,8 @@ fun PaidTvRow() {
 @Composable
 private fun ServiceTile(label: String, app: TvApp?, onClick: () -> Unit) {
     Surface(
+        border = focusRing(RoundedCornerShape(8.dp)),
+        glow = focusGlow(),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),

@@ -171,6 +171,8 @@ private fun PlexTile(item: PlexItem, onClick: () -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(w)) {
         Surface(
+            border = focusRing(RoundedCornerShape(8.dp)),
+            glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),

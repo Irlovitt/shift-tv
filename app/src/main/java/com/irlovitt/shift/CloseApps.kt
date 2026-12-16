@@ -136,6 +136,8 @@ private fun AppCheckRow(
     onToggle: () -> Unit,
 ) {
     Surface(
+        border = focusRing(shape = RoundedCornerShape(10.dp)),
+        glow = focusGlow(),
         onClick = onToggle,
         shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(10.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),

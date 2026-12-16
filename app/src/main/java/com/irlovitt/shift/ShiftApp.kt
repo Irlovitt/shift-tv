@@ -278,6 +278,8 @@ data class TileActions(
 private fun TopBar(state: ShiftState, sections: List<Section>, selected: Int, onSelect: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Surface(
+            border = focusRing(shape = CircleShape),
+            glow = focusGlow(),
             onClick = { state.showPicker = true },
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
@@ -300,6 +302,8 @@ private fun TopBar(state: ShiftState, sections: List<Section>, selected: Int, on
         Spacer(Modifier.width(12.dp))
         NowPlayingPill()
         Surface(
+            border = focusRing(shape = CircleShape),
+            glow = focusGlow(),
             onClick = { state.panelOpen = true },
             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
@@ -475,6 +479,8 @@ private fun EntryTile(entry: HomeEntry, actions: TileActions, modifier: Modifier
     }
     Column(modifier = modifier) {
         Surface(
+            border = focusRing(shape = RoundedCornerShape(12.dp)),
+            glow = focusGlow(),
             onClick = { if (!moving) actions.onClick(entry) },
             onLongClick = { if (!moving) actions.onLongClick(entry) },
             shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
@@ -629,6 +635,8 @@ private fun NowPlayingPill() {
     var focused by remember { mutableStateOf(false) }
     val width by androidx.compose.animation.core.animateDpAsState(if (focused) 280.dp else 40.dp, label = "pill")
     Surface(
+        border = focusRing(RoundedCornerShape(20.dp)),
+        glow = focusGlow(),
         onClick = { NowPlaying.open(context) },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF2A2340), focusedContainerColor = Color(0xFF3A2F5C)),
@@ -734,6 +742,8 @@ private fun AdvancedScreen(state: ShiftState) {
 @Composable
 private fun MenuEntry(title: String, detail: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
+        border = focusRing(RoundedCornerShape(12.dp)),
+        glow = focusGlow(),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),

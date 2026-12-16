@@ -263,6 +263,8 @@ private fun ConnectionDetails(info: NetInfo?) {
 @Composable
 private fun UsageRow(item: AppUsage, max: Long, blocked: Boolean, onClick: () -> Unit) {
     Surface(
+        border = focusRing(shape = RoundedCornerShape(10.dp)),
+        glow = focusGlow(),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(10.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),

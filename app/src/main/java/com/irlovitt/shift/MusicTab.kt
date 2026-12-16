@@ -97,6 +97,8 @@ private fun AlbumRow(title: String, load: () -> Map<String, List<Track>>) {
             items(a.entries.toList(), key = { it.key + it.value.size }) { (name, tracks) ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(140.dp)) {
                     Surface(
+                        border = focusRing(RoundedCornerShape(10.dp)),
+                        glow = focusGlow(),
                         onClick = { MusicPlayerActivity.start(context, tracks) },
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
@@ -284,6 +286,8 @@ private fun StationTile(station: Station, onClick: () -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(140.dp)) {
         Surface(
+            border = focusRing(RoundedCornerShape(10.dp)),
+            glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),

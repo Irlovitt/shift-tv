@@ -42,13 +42,18 @@ object Plex {
     fun clientId(c: Context): String = prefs(c).getString("client_id", null)
         ?: UUID.randomUUID().toString().also { prefs(c).edit().putString("client_id", it).apply() }
 
-    fun token(c: Context) = prefs(c).getString("token", null)
+    // Sign-in tokens are stored encrypted (see Secrets).
+    // Decrypted once and kept in memory: the secure chip is slow to ask for every poster.
+    @Volatile private var cache: Pair<String?, String?>? = null
+    private fun tokens(c: Context): Pair<String?, String?> = cache ?: (Secrets.decrypt(prefs(c).getString("token", null)) to
+        Secrets.decrypt(prefs(c).getString("server_token", null))).also { cache = it }
+    fun token(c: Context) = tokens(c).first
     fun server(c: Context) = prefs(c).getString("server_uri", null)
     fun serverName(c: Context) = prefs(c).getString("server_name", null)
-    private fun serverToken(c: Context) = prefs(c).getString("server_token", null) ?: token(c)
+    private fun serverToken(c: Context) = tokens(c).second ?: token(c)
     fun isConnected(c: Context) = server(c) != null && serverToken(c) != null
 
-    fun disconnect(c: Context) = prefs(c).edit().remove("token").remove("server_uri").remove("server_name").remove("server_token").apply()
+    fun disconnect(c: Context) = prefs(c).edit().remove("token").remove("server_uri").remove("server_name").remove("server_token").apply().also { cache = null }
 
     private fun headers(c: Context, conn: HttpURLConnection, tok: String?) {
         conn.setRequestProperty("Accept", "application/json")
@@ -83,7 +88,7 @@ object Plex {
     fun checkSignIn(c: Context, pinId: Long): String? {
         val body = request(c, "https://plex.tv/api/v2/pins/$pinId") ?: return null
         val tok = JSONObject(body).optString("authToken").takeIf { it.isNotBlank() && it != "null" } ?: return null
-        prefs(c).edit().putString("token", tok).apply()
+        prefs(c).edit().putString("token", Secrets.encrypt(tok)).apply(); cache = null
         return tok
     }
 
@@ -105,7 +110,7 @@ object Plex {
     /** Picks the first address of [s] that answers, and saves it. Returns false if none do. Call off the main thread. */
     fun choose(c: Context, s: Server): Boolean {
         val uri = s.uris.firstOrNull { u -> request(c, "$u/identity", tok = s.accessToken, timeout = 5_000) != null } ?: return false
-        prefs(c).edit().putString("server_uri", uri).putString("server_name", s.name).putString("server_token", s.accessToken).apply()
+        prefs(c).edit().putString("server_uri", uri).putString("server_name", s.name).putString("server_token", Secrets.encrypt(s.accessToken)).apply(); cache = null
         return true
     }
 

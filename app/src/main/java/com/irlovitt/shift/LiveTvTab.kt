@@ -212,6 +212,8 @@ private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, start: Lon
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     var focused by remember { mutableStateOf(false) }
     Surface(
+        border = focusRing(RoundedCornerShape(10.dp)),
+        glow = focusGlow(),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
@@ -393,6 +395,8 @@ private fun LiveTvSetup(onDone: () -> Unit) {
 @Composable
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
+        border = focusRing(RoundedCornerShape(20.dp)),
+        glow = focusGlow(),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
         colors = ClickableSurfaceDefaults.colors(

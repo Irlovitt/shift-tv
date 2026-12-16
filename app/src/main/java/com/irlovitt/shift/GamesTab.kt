@@ -205,6 +205,8 @@ private fun GameTile(game: Game, artHeight: androidx.compose.ui.unit.Dp, onClick
     val aspect = image?.let { (it.width.toFloat() / it.height).coerceIn(0.55f, 1.6f) } ?: boxAspect(game.console)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(artHeight * aspect)) {
         Surface(
+            border = focusRing(RoundedCornerShape(8.dp)),
+            glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
@@ -381,6 +383,8 @@ private fun AndroidGamesRow(games: List<TvApp>) {
 private fun AppGameTile(label: String, art: ImageBitmap?, onClick: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(240.dp)) {
         Surface(
+            border = focusRing(RoundedCornerShape(8.dp)),
+            glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),

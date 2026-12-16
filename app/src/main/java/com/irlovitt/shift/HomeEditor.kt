@@ -162,6 +162,8 @@ fun HomeEditor(state: ShiftState, labelFor: (String) -> String) {
 @Composable
 private fun RowCard(position: Int, row: RowConfig, extra: String?, onClick: () -> Unit) {
     Surface(
+        border = focusRing(shape = RoundedCornerShape(12.dp)),
+        glow = focusGlow(),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),

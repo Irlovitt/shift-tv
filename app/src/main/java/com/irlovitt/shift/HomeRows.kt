@@ -87,6 +87,8 @@ private fun MediaTile(item: History.Item, onClick: () -> Unit) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(200.dp)) {
         Surface(
+            border = focusRing(RoundedCornerShape(10.dp)),
+            glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),

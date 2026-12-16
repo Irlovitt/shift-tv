@@ -83,6 +83,8 @@ fun QuickPanel(state: ShiftState) {
                     val isActive = profile.id == state.activeProfileId
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(
+                            border = focusRing(shape = CircleShape),
+                            glow = focusGlow(),
                             onClick = { state.switchProfile(profile.id) },
                             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
@@ -109,9 +111,9 @@ fun QuickPanel(state: ShiftState) {
 
             SectionLabel("Volume")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = { adjustVolume(context, AudioManager.ADJUST_LOWER) }) { Text("−") }
-                Button(onClick = { adjustVolume(context, AudioManager.ADJUST_TOGGLE_MUTE) }) { Text("Mute") }
-                Button(onClick = { adjustVolume(context, AudioManager.ADJUST_RAISE) }) { Text("+") }
+                Button(border = buttonRing(), glow = buttonGlow(), onClick = { adjustVolume(context, AudioManager.ADJUST_LOWER) }) { Text("−") }
+                Button(border = buttonRing(), glow = buttonGlow(), onClick = { adjustVolume(context, AudioManager.ADJUST_TOGGLE_MUTE) }) { Text("Mute") }
+                Button(border = buttonRing(), glow = buttonGlow(), onClick = { adjustVolume(context, AudioManager.ADJUST_RAISE) }) { Text("+") }
             }
 
             SectionLabel("Sounds")

@@ -32,17 +32,23 @@ object MusicFiles {
 
     private fun prefs(context: Context) = context.getSharedPreferences("shift", Context.MODE_PRIVATE)
 
-    // Shares are kept in Shift's private settings on the TV.
+    // Shares are kept in Shift's private settings on the TV, passwords encrypted (see Secrets).
     fun shares(context: Context): List<MusicShare> = runCatching {
         val arr = JSONArray(prefs(context).getString("music_shares", "[]"))
-        (0 until arr.length()).map { arr.getJSONObject(it) }.map {
-            MusicShare(it.getString("name"), it.getString("host"), it.getString("share"), it.optString("path"), it.optString("user"), it.optString("password"))
+        var plainFound = false
+        val list = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+            val stored = it.optString("password")
+            if (stored.isNotEmpty() && !Secrets.isEncrypted(stored)) plainFound = true
+            MusicShare(it.getString("name"), it.getString("host"), it.getString("share"), it.optString("path"), it.optString("user"), Secrets.decrypt(stored).orEmpty())
         }
+        // Passwords saved by older versions of Shift get encrypted the first time they're read.
+        if (plainFound) saveShares(context, list)
+        list
     }.getOrDefault(emptyList())
 
     fun saveShares(context: Context, list: List<MusicShare>) {
         val arr = JSONArray()
-        list.forEach { arr.put(JSONObject().put("name", it.name).put("host", it.host).put("share", it.share).put("path", it.path).put("user", it.user).put("password", it.password)) }
+        list.forEach { arr.put(JSONObject().put("name", it.name).put("host", it.host).put("share", it.share).put("path", it.path).put("user", it.user).put("password", Secrets.encrypt(it.password))) }
         prefs(context).edit().putString("music_shares", arr.toString()).apply()
     }
 

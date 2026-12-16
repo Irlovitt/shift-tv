@@ -73,7 +73,7 @@ fun Modifier.focusRequesterIf(requester: FocusRequester, condition: Boolean): Mo
 
 @Composable
 fun DialogButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    Button(onClick = onClick, modifier = modifier.fillMaxWidth(), border = buttonRing(), glow = buttonGlow()) {
         Text(label)
     }
 }
@@ -113,3 +113,32 @@ fun NameDialog(title: String, initial: String, onDone: (String) -> Unit, onDismi
 fun Modifier.trapFocus(): Modifier = this
     .focusProperties { exit = { androidx.compose.ui.focus.FocusRequester.Cancel } }
     .focusGroup()
+
+/** The highlight on whatever the remote is on: a white ring and a soft blue glow, so it's easy to spot. */
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@Composable
+fun focusRing(shape: androidx.compose.ui.graphics.Shape) = androidx.tv.material3.ClickableSurfaceDefaults.border(
+    focusedBorder = androidx.tv.material3.Border(
+        border = androidx.compose.foundation.BorderStroke(3.dp, Color.White),
+        inset = 0.dp,
+        shape = shape,
+    ),
+)
+
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@Composable
+fun focusGlow() = androidx.tv.material3.ClickableSurfaceDefaults.glow(
+    focusedGlow = androidx.tv.material3.Glow(elevationColor = Accent.copy(alpha = 0.7f), elevation = 12.dp),
+)
+
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@Composable
+fun buttonRing() = androidx.tv.material3.ButtonDefaults.border(
+    focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Accent), inset = 0.dp, shape = androidx.compose.foundation.shape.CircleShape),
+)
+
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+@Composable
+fun buttonGlow() = androidx.tv.material3.ButtonDefaults.glow(
+    focusedGlow = androidx.tv.material3.Glow(elevationColor = Accent.copy(alpha = 0.7f), elevation = 12.dp),
+)
