@@ -49,7 +49,8 @@ impl Smallvil {
                         if matches!(sym, keysyms::KEY_XF86HomePage | keysyms::KEY_Super_L | keysyms::KEY_Super_R) {
                             return FilterResult::Intercept(if pressed { Action::Home } else { Action::None });
                         }
-                        if !state.at_home {
+                        // Apps, and Shift's own interface, get every other key.
+                        if !state.at_home || state.shell.is_some() {
                             return FilterResult::Forward;
                         }
                         if !pressed {

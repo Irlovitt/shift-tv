@@ -46,10 +46,20 @@ pub struct Smallvil {
     /// Shift's home screen, and whether it's showing (otherwise an app is).
     pub home: crate::home::Home,
     pub at_home: bool,
+
+    /// Shift's interface (shift-shell): the process Shift started, and its window once it opens.
+    /// Without it, the display server's own simple home screen is used.
+    pub shell_pid: Option<u32>,
+    pub shell: Option<Window>,
+    pub next_window_id: u64,
+    pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, CalloopData>,
 }
 
+/// A running app's number, used by shift-shell to ask for it.
+pub struct WindowId(pub u64);
+
 impl Smallvil {
-    pub fn new(event_loop: &mut EventLoop<CalloopData>, display: Display<Self>) -> Self {
+    pub fn new(event_loop: &mut EventLoop<'static, CalloopData>, display: Display<Self>) -> Self {
         let start_time = std::time::Instant::now();
 
         let dh = display.handle();
@@ -103,6 +113,10 @@ impl Smallvil {
             seat,
             home: crate::home::Home::new(),
             at_home: true,
+            shell_pid: None,
+            shell: None,
+            next_window_id: 1,
+            loop_handle: event_loop.handle(),
         }
     }
 
@@ -150,13 +164,23 @@ impl Smallvil {
 
     /// Running apps, most recently used first.
     pub fn windows(&self) -> Vec<Window> {
-        let mut w: Vec<Window> = self.space.elements().filter(|w| smithay::utils::IsAlive::alive(*w)).cloned().collect();
+        let shell = self.shell.clone();
+        let mut w: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|w| smithay::utils::IsAlive::alive(*w) && Some(*w) != shell.as_ref())
+            .cloned()
+            .collect();
         w.reverse();
         w
     }
 
     /// Shows the home screen; apps keep running behind it.
     pub fn go_home(&mut self) {
+        if let Some(shell) = self.shell.clone() {
+            self.show_window(&shell);
+            return;
+        }
         self.at_home = true;
         self.home.selected = 0;
         self.home.refresh_apps();
@@ -167,7 +191,7 @@ impl Smallvil {
 
     /// Brings a running app to the front, full screen, with the keyboard.
     pub fn show_window(&mut self, w: &Window) {
-        self.at_home = false;
+        self.at_home = self.shell.as_ref() == Some(w);
         self.space.raise_element(w, true);
         if let Some(t) = w.toplevel() {
             let serial = smithay::utils::SERIAL_COUNTER.next_serial();
@@ -208,4 +232,76 @@ pub struct ClientState {
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+impl Smallvil {
+    /// Starts shift-shell (next to this program, or on the PATH). Returns false if it isn't installed.
+    pub fn spawn_shell(&mut self) -> bool {
+        if std::env::args().any(|a| a == "--no-shell") {
+            return false;
+        }
+        let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("shift-shell"))).filter(|p| p.exists());
+        let cmd = beside.map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "shift-shell".to_string());
+        match std::process::Command::new(&cmd).env("SLINT_BACKEND", "winit-software").spawn() {
+            Ok(child) => {
+                self.shell_pid = Some(child.id());
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Restarts the interface shortly after it closes or crashes; running apps are unaffected.
+    pub fn respawn_shell_later(&mut self) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let _ = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_secs(1)), |_, _, data| {
+            data.state.spawn_shell();
+            TimeoutAction::Drop
+        });
+    }
+
+    pub fn window_id(w: &Window) -> u64 {
+        w.user_data().get::<WindowId>().map(|i| i.0).unwrap_or(0)
+    }
+
+    /// The private channel shift-shell uses: "windows" lists running apps, "show N" brings one
+    /// to the front, "home" shows Shift. Only this user can reach it (it's in their runtime folder).
+    pub fn init_shell_socket(&mut self) {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") else { return };
+        let path = format!("{dir}/shift-display.sock");
+        let _ = std::fs::remove_file(&path);
+        let Ok(listener) = UnixListener::bind(&path) else { return };
+        let _ = listener.set_nonblocking(true);
+        let _ = self.loop_handle.insert_source(Generic::new(listener, Interest::READ, Mode::Level), |_, listener, data| {
+            while let Ok((stream, _)) = listener.accept() {
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(200)));
+                let mut line = String::new();
+                let mut reader = BufReader::new(&stream);
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                let state = &mut data.state;
+                let mut out = &stream;
+                let cmd = line.trim();
+                if cmd == "windows" {
+                    for w in state.windows() {
+                        let title = crate::home::window_title(&w).replace(['\t', '\n'], " ");
+                        let _ = writeln!(out, "{}\t{}", Self::window_id(&w), title);
+                    }
+                    let _ = writeln!(out);
+                } else if let Some(id) = cmd.strip_prefix("show ") {
+                    let id: u64 = id.trim().parse().unwrap_or(0);
+                    if let Some(w) = state.windows().into_iter().find(|w| Self::window_id(w) == id) {
+                        state.show_window(&w);
+                    }
+                } else if cmd == "home" {
+                    state.go_home();
+                }
+            }
+            Ok(PostAction::Continue)
+        });
+    }
 }

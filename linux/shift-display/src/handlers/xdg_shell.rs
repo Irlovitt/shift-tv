@@ -40,9 +40,24 @@ impl XdgShellHandler for Smallvil {
             state.states.set(xdg_toplevel::State::Activated);
             state.size = Some(size);
         });
+        // Is this Shift's own interface (started by us), or an app?
+        let pid = surface.wl_surface().client().and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid as u32);
+        let is_shell = pid.is_some() && pid == self.shell_pid;
         let window = Window::new_wayland_window(surface);
+        let id = self.next_window_id;
+        self.next_window_id += 1;
+        window.user_data().insert_if_missing(|| crate::state::WindowId(id));
         self.space.map_element(window.clone(), (0, 0), true);
-        self.show_window(&window);
+        if is_shell {
+            self.shell = Some(window.clone());
+            if self.at_home {
+                self.show_window(&window);
+            } else if let Some(front) = self.windows().first().cloned() {
+                self.show_window(&front);
+            }
+        } else {
+            self.show_window(&window);
+        }
     }
 
     // Apps can't leave full screen or move around.
@@ -59,6 +74,15 @@ impl XdgShellHandler for Smallvil {
         let gone = self.space.elements().find(|w| w.toplevel().map(|t| t == &surface).unwrap_or(false)).cloned();
         if let Some(w) = gone {
             self.space.unmap_elem(&w);
+            if self.shell.as_ref() == Some(&w) {
+                // The interface closed or crashed: restart it; apps keep running.
+                self.shell = None;
+                self.respawn_shell_later();
+                if self.at_home {
+                    self.go_home();
+                }
+                return;
+            }
         }
         if !self.at_home {
             match self.windows().first().cloned() {

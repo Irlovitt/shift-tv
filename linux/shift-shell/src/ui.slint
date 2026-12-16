@@ -1,0 +1,98 @@
+// Shift's 10-foot interface. One focus scope reads the remote/keyboard; Rust moves the highlight.
+
+export struct Tile { label: string, sub: string }
+export struct TileRow { title: string, tiles: [Tile] }
+
+component TileView inherits Rectangle {
+    in property <Tile> tile;
+    in property <bool> selected;
+    width: 300px; height: 168px;
+    border-radius: 10px;
+    background: selected ? #2b3a4e : #1b222a;
+    border-width: selected ? 4px : 0px;
+    border-color: white;
+    drop-shadow-blur: selected ? 24px : 0px;
+    drop-shadow-color: #4f8cff99;
+    animate background, border-width, drop-shadow-blur { duration: 120ms; }
+    VerticalLayout {
+        padding: 20px; spacing: 4px; alignment: end;
+        Text { text: tile.label; color: white; font-size: 24px; overflow: elide; }
+        if tile.sub != "": Text { text: tile.sub; color: #9aa6b2; font-size: 16px; overflow: elide; }
+    }
+}
+
+export component Shell inherits Window {
+    title: "Shift";
+    no-frame: true;
+    background: #101418;
+    in property <[string]> tabs;
+    in-out property <int> tab: 0;
+    in property <[TileRow]> rows;
+    // -1 is the tab bar; 0.. are rows.
+    in-out property <int> sel-row: -1;
+    in-out property <int> sel-col: 0;
+    in property <string> status;
+    callback moved(int, int);
+    callback chosen();
+    callback back();
+
+    property <length> row-h: 168px + 70px;
+    // The remote's keys always go to Shift's key handler.
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) { moved(-1, 0); return accept; }
+            if (e.text == Key.RightArrow) { moved(1, 0); return accept; }
+            if (e.text == Key.UpArrow) { moved(0, -1); return accept; }
+            if (e.text == Key.DownArrow) { moved(0, 1); return accept; }
+            if (e.text == Key.Return || e.text == " ") { chosen(); return accept; }
+            if (e.text == Key.Escape || e.text == Key.Backspace) { back(); return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            padding-left: 72px; padding-right: 72px; padding-top: 32px; padding-bottom: 24px;
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 12px; alignment: start; height: 56px;
+                Text { text: "Shift"; color: white; font-size: 40px; font-weight: 700; vertical-alignment: center; }
+                Rectangle { width: 24px; }
+                for t[i] in tabs: Rectangle {
+                    width: label.preferred-width + 40px; height: 48px;
+                    border-radius: 24px;
+                    background: (i == tab && sel-row == -1) ? white : (i == tab ? #2b3a4e : transparent);
+                    label := Text {
+                        text: t; font-size: 20px; vertical-alignment: center;
+                        color: (i == tab && sel-row == -1) ? #101418 : (i == tab ? white : #9aa6b2);
+                    }
+                }
+            }
+            Rectangle {
+                clip: true;
+                // Rows scroll so the highlighted one stays near the top.
+                Rectangle {
+                    y: sel-row > 0 ? -(sel-row - 0) * row-h + 0px : 0px;
+                    animate y { duration: 160ms; easing: ease-out; }
+                    for r[ri] in rows: Rectangle {
+                        y: ri * row-h;
+                        height: row-h;
+                        Text { x: 0; y: 0; text: r.title; color: white; font-size: 22px; font-weight: 600; horizontal-alignment: left; }
+                        Rectangle {
+                            y: 40px; height: 168px + 16px;
+                            // Each row slides sideways to keep its highlighted tile in view.
+                            x: (ri == sel-row && sel-col > 3) ? -(sel-col - 3) * 328px : 0px;
+                            animate x { duration: 160ms; easing: ease-out; }
+                            for t[ti] in r.tiles: TileView {
+                                x: 8px + ti * 328px; y: 8px;
+                                tile: t;
+                                selected: ri == sel-row && ti == sel-col;
+                            }
+                        }
+                    }
+                }
+            }
+            Text { text: status; color: #9aa6b2; font-size: 18px; }
+        }
+    }
+}

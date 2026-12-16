@@ -103,14 +103,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install libraries
         run: sudo apt-get update && sudo apt-get install -y libinput-dev libudev-dev libseat-dev libgbm-dev libxkbcommon-dev libwayland-dev pkg-config
-      - name: Build
-        working-directory: linux/shift-display
+      - name: Build the display server and Shift's interface
         run: |
-          cargo build --release --locked
-          cp target/release/shift-display ../../shift-display
+          (cd linux/shift-display && cargo build --release --locked)
+          (cd linux/shift-shell && cargo build --release --locked)
+          cp linux/shift-display/target/release/shift-display linux/shift-shell/target/release/shift-shell .
       - name: Add to latest build
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          files: shift-display
+          files: |
+            shift-display
+            shift-shell

@@ -72,7 +72,7 @@ pub fn init_winit(
                     let (renderer, mut framebuffer) = backend.bind().unwrap();
                     // On the home screen Shift draws itself over the apps; otherwise only the app in front shows.
                     let windows = state.windows();
-                    let custom: Vec<ShiftElement<GlesRenderer>> = if state.at_home {
+                    let custom: Vec<ShiftElement<GlesRenderer>> = if state.at_home && state.shell.is_none() {
                         state.home.elements(renderer, size, &windows)
                     } else {
                         Vec::new()

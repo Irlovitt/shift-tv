@@ -41,6 +41,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     crate::winit::init_winit(&mut event_loop, &mut data)?;
 
+    // Shift's interface, and the channel it uses to talk to the display server.
+    data.state.init_shell_socket();
+    data.state.spawn_shell();
+
     let mut args = std::env::args().skip(1);
     let flag = args.next();
     let arg = args.next();
