@@ -335,7 +335,6 @@ pub fn panel(user: &str) -> Vec<PanelLine> {
     let mut v = vec![
         Section("Profile"),
         Profile(user.to_string()),
-        one(format!("Edit {user}: name, picture, PIN lock"), Soon),
         one("Add profile", Soon),
         Section("Volume"),
         Buttons(vec![

@@ -285,6 +285,10 @@ export component Shell inherits Window {
                             VerticalLayout {
                                 spacing: 6px;
                                 Rectangle { width: 56px; height: 56px; border-radius: 28px; background: avatar-color;
+                                    border-width: it.sel >= 0 ? 3px : 0px; border-color: white;
+                                    drop-shadow-blur: it.sel >= 0 ? 12px : 0px; drop-shadow-color: it.sel >= 0 ? Fire.glow : transparent;
+                                    transform-scale: it.sel >= 0 ? 1.12 : 1.0;
+                                    animate transform-scale { duration: 120ms; }
                                     Text { text: avatar; color: white; font-size: 23.5px; font-weight: 600; }
                                 }
                                 Text { text: it.text; color: white; font-size: 12px; letter-spacing: 0.4px; horizontal-alignment: center; }

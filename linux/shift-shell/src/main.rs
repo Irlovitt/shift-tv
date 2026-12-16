@@ -29,7 +29,12 @@ fn panel_model(lines: &[data::PanelLine], row: usize, col: usize) -> (Vec<PanelI
         let (kind, text, value, buttons, sel, fraction, warn, h) = match l {
             Section(t) => (0, t.to_string(), String::new(), vec![], -1, 0.0, false, 28.0),
             Text(t) => (5, t.clone(), String::new(), vec![], -1, 0.0, false, 20.0),
-            Profile(name) => (4, name.clone(), String::new(), vec![], -1, 0.0, false, 80.0),
+            // The profile circle is selectable: choosing your own opens its settings.
+            Profile(name) => {
+                let s = if button_row == row { sel_y = y; 0 } else { -1 };
+                button_row += 1;
+                (4, name.clone(), String::new(), vec![], s, 0.0, false, 80.0)
+            }
             Buttons(bs) => {
                 let s = if button_row == row { sel_y = y; col as i32 } else { -1 };
                 button_row += 1;
@@ -47,7 +52,14 @@ fn panel_model(lines: &[data::PanelLine], row: usize, col: usize) -> (Vec<PanelI
 
 /// The buttons on each Quick settings button row.
 fn panel_rows(lines: &[data::PanelLine]) -> Vec<Vec<data::PanelAct>> {
-    lines.iter().filter_map(|l| if let data::PanelLine::Buttons(b) = l { Some(b.iter().map(|x| x.1).collect()) } else { None }).collect()
+    lines
+        .iter()
+        .filter_map(|l| match l {
+            data::PanelLine::Buttons(b) => Some(b.iter().map(|x| x.1).collect()),
+            data::PanelLine::Profile(_) => Some(vec![data::PanelAct::Soon]),
+            _ => None,
+        })
+        .collect()
 }
 
 const TABS: [&str; 7] = ["Home", "Movies", "Shows", "Music", "Live TV", "Games", "Apps"];

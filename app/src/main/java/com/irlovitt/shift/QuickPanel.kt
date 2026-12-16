@@ -90,7 +90,14 @@ fun QuickPanel(state: ShiftState) {
                         Surface(
                             border = focusRing(shape = CircleShape),
                             glow = focusGlow(),
-                            onClick = { if (state.activeProfile.kids && !profile.kids) state.guarded("Enter the PIN to leave this kids profile") { state.requestSwitch(profile.id) } else state.requestSwitch(profile.id) },
+                            // Your own circle opens its settings (name, picture, PIN lock); another switches to it.
+                            onClick = {
+                                when {
+                                    isActive -> state.guarded("Enter the PIN to edit profiles") { editing = profile.id }
+                                    state.activeProfile.kids && !profile.kids -> state.guarded("Enter the PIN to leave this kids profile") { state.requestSwitch(profile.id) }
+                                    else -> state.requestSwitch(profile.id)
+                                }
+                            },
                             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
                             modifier = if (isActive) Modifier.focusRequester(first) else Modifier,
@@ -106,7 +113,6 @@ fun QuickPanel(state: ShiftState) {
                     }
                 }
             }
-            DialogButton("Edit ${state.activeProfile.name}: name, picture, PIN lock") { state.guarded("Enter the PIN to edit profiles") { editing = state.activeProfileId } }
             DialogButton("Add profile") { state.guarded("Enter the PIN to add a profile") { adding = true } }
             if (state.profiles.size > 1) {
                 DialogButton("\"Who's watching?\" on wake: ${if (state.pickerOnWake) "On" else "Off"}") {
