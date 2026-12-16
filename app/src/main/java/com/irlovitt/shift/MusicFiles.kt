@@ -27,6 +27,7 @@ data class MusicShare(val name: String, val host: String, val share: String, val
 
 /** Finds music files on USB drives, the TV, and network shares, grouped by folder (album). */
 object MusicFiles {
+    val videoExtensions = setOf("mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv", "mpg", "mpeg")
     val audioExtensions = setOf("mp3", "flac", "m4a", "aac", "ogg", "oga", "opus", "wav", "wma", "alac", "aiff", "aif")
 
     private fun prefs(context: Context) = context.getSharedPreferences("shift", Context.MODE_PRIVATE)
@@ -46,9 +47,9 @@ object MusicFiles {
     }
 
     /** Music on USB drives and in the TV's own Music folder, by folder. Call off the main thread. */
-    fun local(context: Context): Map<String, List<Track>> {
+    fun local(context: Context, extensions: Set<String> = audioExtensions, folder: String = "Music"): Map<String, List<Track>> {
         if (!GameLibrary.hasStorageAccess(context)) return emptyMap()
-        val roots = GameLibrary.roots(context) + listOf(File(android.os.Environment.getExternalStorageDirectory(), "Music")).filter { it.isDirectory }
+        val roots = GameLibrary.roots(context) + listOf(File(android.os.Environment.getExternalStorageDirectory(), folder)).filter { it.isDirectory }
         val out = LinkedHashMap<String, MutableList<Track>>()
         fun walk(dir: File, depth: Int) {
             if (depth > 6 || out.values.sumOf { it.size } > 20_000) return
@@ -56,7 +57,7 @@ object MusicFiles {
             for (f in kids) {
                 if (f.name.startsWith(".") || f.name.equals("Android", true)) continue
                 if (f.isDirectory) walk(f, depth + 1)
-                else if (f.extension.lowercase() in audioExtensions) {
+                else if (f.extension.lowercase() in extensions) {
                     out.getOrPut(dir.name) { mutableListOf() } += Track(f.nameWithoutExtension, f.absolutePath, dir.name)
                 }
             }
@@ -83,8 +84,8 @@ object MusicFiles {
         .getOrElse { "Couldn't open \\\\${s.host}\\${s.share}: ${it.message ?: it.javaClass.simpleName}" }
 
     /** Music on a share, by folder. Indexed once and cached for a day. Call off the main thread. */
-    fun shareTracks(context: Context, s: MusicShare, refresh: Boolean = false): Map<String, List<Track>> {
-        val cache = File(File(context.cacheDir, "musicshares").apply { mkdirs() }, "${s.host}_${s.share}_${s.path.hashCode()}.json")
+    fun shareTracks(context: Context, s: MusicShare, refresh: Boolean = false, extensions: Set<String> = audioExtensions, tag: String = "music"): Map<String, List<Track>> {
+        val cache = File(File(context.cacheDir, "musicshares").apply { mkdirs() }, "${tag}_${s.host}_${s.share}_${s.path.hashCode()}.json")
         if (!refresh && cache.exists() && System.currentTimeMillis() - cache.lastModified() < 86_400_000L) {
             runCatching { return decode(JSONObject(cache.readText())) }
         }
@@ -98,7 +99,7 @@ object MusicFiles {
                         val child = if (path.isEmpty()) i.fileName else "$path\\${i.fileName}"
                         val isDir = i.fileAttributes and 0x10L != 0L
                         if (isDir) { if (!i.fileName.startsWith(".")) walk(child, depth + 1) }
-                        else if (i.fileName.substringAfterLast('.', "").lowercase() in audioExtensions) {
+                        else if (i.fileName.substringAfterLast('.', "").lowercase() in extensions) {
                             val folder = path.substringAfterLast('\\').ifEmpty { s.name }
                             val uri = "smb://${s.host}/${s.share}/" + child.replace('\\', '/').split('/').joinToString("/") { Uri.encode(it) }
                             out.getOrPut(folder) { mutableListOf() } += Track(i.fileName.substringBeforeLast('.'), uri, folder)

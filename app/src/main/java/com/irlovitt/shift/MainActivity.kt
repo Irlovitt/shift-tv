@@ -13,6 +13,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 
+/** A screen with a very long list can take over double-tap jumps (returns true when handled). */
+object Jump {
+    var handler: ((Int) -> Boolean)? = null
+}
+
 class MainActivity : ComponentActivity() {
 
     /** Bumped on every resume so the app list refreshes after installs and uninstalls. */
@@ -94,7 +99,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
-            (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+            event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
         ) {
             if (sweeping) { sweeping = false; return true } // any press stops a run in progress
             val now = android.os.SystemClock.uptimeMillis()
@@ -103,7 +108,8 @@ class MainActivity : ComponentActivity() {
             if (double) {
                 lastSideTime = 0
                 if (state.navSounds) sounds?.playSelect()
-                sweep(event.keyCode)
+                // Long lists (like the TV guide) jump straight there; everything else runs focus to the edge.
+                if (Jump.handler?.invoke(event.keyCode) != true) sweep(event.keyCode)
                 return true
             }
         }

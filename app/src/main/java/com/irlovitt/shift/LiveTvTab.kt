@@ -132,22 +132,21 @@ fun LiveTvTab(refreshKey: Int) {
                     "${channels.size} channels" + (filter?.let { " from $it" } ?: "") + if (programs.isEmpty()) " · no listings yet (they fill in after a scan or once the app updates its guide)" else "",
                     color = QuietText, style = MaterialTheme.typography.labelMedium,
                 )
-                Text("Tip: press Up twice quickly to jump back to the top.", color = QuietText, style = MaterialTheme.typography.labelSmall)
+                androidx.compose.runtime.DisposableEffect(channels.size) {
+                    // Double-tap Up/Down in the guide jumps instantly, however many channels there are.
+                    Jump.handler = { key ->
+                        when (key) {
+                            android.view.KeyEvent.KEYCODE_DPAD_UP -> { scope.launch { listState.scrollToItem(0); runCatching { topButton.requestFocus() } }; true }
+                            else -> false
+                        }
+                    }
+                    onDispose { Jump.handler = null }
+                }
+                Text("Tip: press Up twice quickly to jump to the top.", color = QuietText, style = MaterialTheme.typography.labelSmall)
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 40.dp),
-                    // Up twice quickly: back to the top of the guide.
-                    modifier = Modifier.onPreviewKeyEvent { e ->
-                        if (e.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN || e.nativeKeyEvent.keyCode != android.view.KeyEvent.KEYCODE_DPAD_UP) return@onPreviewKeyEvent false
-                        val now = android.os.SystemClock.uptimeMillis()
-                        val double = now - lastUp < 400
-                        lastUp = now
-                        if (double && e.nativeKeyEvent.repeatCount == 0) {
-                            scope.launch { listState.scrollToItem(0); runCatching { topButton.requestFocus() } }
-                            true
-                        } else false
-                    },
                 ) {
                     stickyHeader(key = "times") { TimeHeader(windowStart(System.currentTimeMillis())) }
                     bySource.forEach { (source, list) ->

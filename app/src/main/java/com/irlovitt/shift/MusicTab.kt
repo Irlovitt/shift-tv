@@ -181,7 +181,7 @@ private fun MusicSetup(onDone: () -> Unit) {
 
 /** Asks for a share's address, folder and sign-in, tests it, and saves it. */
 @Composable
-private fun AddShareFlow(onDone: () -> Unit) {
+internal fun AddShareFlow(onDone: () -> Unit) {
     val context = LocalContext.current
     var step by remember { mutableIntStateOf(0) }
     var host by remember { mutableStateOf("") }
