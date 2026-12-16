@@ -745,9 +745,17 @@ private fun MenuEntry(title: String, detail: String, modifier: Modifier = Modifi
     }
 }
 
+/** A label and value. Selectable, so long pages scroll as the remote moves down them. */
 @Composable
-private fun InfoLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+private fun InfoLine(label: String, value: String, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier.fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .background(if (focused) Color(0xFF2B3A4E) else Color.Transparent, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
         Text(label, color = QuietText, modifier = Modifier.width(260.dp))
         Text(value, color = Color.White)
     }
@@ -763,8 +771,7 @@ private fun AboutTv(context: android.content.Context, first: androidx.compose.ui
     val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
     val stat = android.os.StatFs(context.filesDir.path)
     val mode = (context as? android.app.Activity)?.windowManager?.defaultDisplay?.mode
-    Box(Modifier.focusRequesterIf(first, true).focusable())
-    InfoLine("Model", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+    InfoLine("Model", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}", Modifier.focusRequesterIf(first, true))
     InfoLine("Fire OS", sysProp("ro.build.version.name") ?: sysProp("ro.build.mktg.fireos") ?: "Not reported")
     InfoLine("Android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
     InfoLine("Software build", android.os.Build.DISPLAY)
@@ -778,8 +785,8 @@ private fun AboutTv(context: android.content.Context, first: androidx.compose.ui
 
 @Composable
 private fun AboutShift(context: android.content.Context, first: androidx.compose.ui.focus.FocusRequester) {
-    Box(Modifier.focusRequesterIf(first, true).focusable())
-    InfoLine("Version", "Build ${Updater.installedVersionCode(context)}")
+    var confirmUninstall by remember { mutableStateOf(false) }
+    InfoLine("Version", "Build ${Updater.installedVersionCode(context)}", Modifier.focusRequesterIf(first, true))
     InfoLine("Published by", "Irlovitt \u00b7 github.com/Irlovitt/shift-tv")
     InfoLine("License", "GNU GPL v3 (free and open source)")
     InfoLine("Privacy", "No ads, no analytics, no accounts; settings stay on this TV")
@@ -800,4 +807,25 @@ private fun AboutShift(context: android.content.Context, first: androidx.compose
         "Free TV channels and guides" to "Pluto TV, Samsung TV Plus, Plex, Roku and others via community lists (i.mjh.nz, BuddyChewChew, Free-TV)",
         "Updates" to "GitHub releases of this project",
     ).forEach { (k, v) -> InfoLine(k, v) }
+    Text("Remove Shift", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+    DialogButton("Uninstall Shift") { confirmUninstall = true }
+    if (confirmUninstall) {
+        ShiftDialog(title = "Uninstall Shift?", onDismiss = { confirmUninstall = false }) { focus ->
+            Text(
+                "Fire TV's own home screen comes back. Shift's profiles, layouts and settings are deleted. " +
+                    "Apps you installed stay. Anything turned off during the privacy cleanup stays off until you run the restore script.",
+                color = QuietText,
+            )
+            DialogButton("Cancel", Modifier.focusRequesterIf(focus, true)) { confirmUninstall = false }
+            DialogButton("Uninstall") {
+                confirmUninstall = false
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:${context.packageName}"))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+        }
+    }
 }

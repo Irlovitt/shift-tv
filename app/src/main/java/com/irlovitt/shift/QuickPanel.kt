@@ -190,7 +190,6 @@ fun QuickPanel(state: ShiftState) {
                 state.panelOpen = false
                 InstalledApps.openOtherHome(context)
             }
-            DialogButton("Uninstall Shift") { confirmUninstall = true }
             DialogButton("Close") { state.panelOpen = false }
             Spacer(Modifier.height(8.dp))
         }
