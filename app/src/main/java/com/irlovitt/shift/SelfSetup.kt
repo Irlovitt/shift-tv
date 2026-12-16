@@ -21,6 +21,7 @@ object SelfSetup {
         "pm grant $pkg android.permission.ACCESS_FINE_LOCATION",
         "pm grant $pkg android.permission.BLUETOOTH_CONNECT",
         "pm grant $pkg android.permission.BLUETOOTH_SCAN",
+        "pm grant $pkg com.android.providers.tv.permission.READ_EPG_DATA",
     )
 
     sealed class Result {
@@ -85,7 +86,8 @@ object SelfSetup {
         for (host in hosts) {
             try {
                 Dadb.create(host, 5555, keys, connectTimeout = 5_000, socketTimeout = 90_000).use { adb ->
-                    commands(context.packageName).forEach { cmd -> adb.shell(cmd) }
+                    // Each grant is independent; one that doesn't apply on this TV doesn't stop the rest.
+                    commands(context.packageName).forEach { cmd -> runCatching { adb.shell(cmd) } }
                 }
                 return Result.Done
             } catch (e: Throwable) {

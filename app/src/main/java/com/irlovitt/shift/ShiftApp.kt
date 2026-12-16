@@ -140,7 +140,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                     Section.Movies -> MoviesEmpty("movies")
                     Section.Shows -> MoviesEmpty("shows")
                     Section.Music -> MusicEmpty()
-                    Section.LiveTv -> LiveTvEmpty()
+                    Section.LiveTv -> LiveTvTab(refreshKey)
                     Section.Games -> GamesTab(refreshKey)
                 }
             }
