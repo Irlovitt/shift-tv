@@ -122,24 +122,11 @@ fn tell_display(cmd: &str) {
 }
 
 pub fn home_rows() -> Vec<Row> {
-    let mut rows = Vec::new();
+    let all = apps();
+    let mut rows = vec![row("Your apps", 0, false, app_tiles(&all.iter().collect::<Vec<_>>()))];
     let run = running();
     if !run.is_empty() {
         rows.push(row("Running", 0, false, run.into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect()));
-    }
-    let all = apps();
-    let pick = |f: &dyn Fn(&App) -> bool| all.iter().filter(|a| f(a)).collect::<Vec<_>>();
-    for (title, list) in [
-        ("Shift apps", pick(&|a| a.shift)),
-        ("Watch", pick(&|a| ["AudioVideo", "Video", "Player", "TV"].iter().any(|c| a.categories.contains(c)))),
-        ("Play", pick(&|a| a.categories.contains("Game"))),
-    ] {
-        if !list.is_empty() {
-            rows.push(row(title, 0, false, app_tiles(&list)));
-        }
-    }
-    if rows.is_empty() {
-        rows.push(row("Your apps", 0, false, app_tiles(&all.iter().collect::<Vec<_>>())));
     }
     rows
 }
@@ -253,10 +240,13 @@ pub fn movie_rows() -> Vec<Row> {
     for f in media_files("Videos", VIDEO).into_iter().filter(|f| episode(&stem(f)).is_none()) {
         let dir = f.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let (name, year) = movie_name(&stem(&f));
-        let tile = (name, year, Act::Play(f.to_string_lossy().to_string()));
-        match rows.iter_mut().find(|r| r.title == dir) {
+        // Fire TV shows "Name (year)" under each poster.
+        let label = if year.is_empty() { name } else { format!("{name} ({year})") };
+        let tile = (label, String::new(), Act::Play(f.to_string_lossy().to_string()));
+        let _ = dir;
+        match rows.first_mut() {
             Some(r) => r.tiles.push(tile),
-            None => rows.push(row(dir, 1, true, vec![tile])),
+            None => rows.push(row("On USB and this PC", 1, true, vec![tile])),
         }
     }
     for r in &mut rows {
@@ -265,30 +255,32 @@ pub fn movie_rows() -> Vec<Row> {
     rows
 }
 
-/// Shows: episode files grouped by show, in season and episode order.
+/// Shows: one poster per show, as on Fire TV; choosing one plays its first episode for now.
 pub fn show_rows() -> Vec<Row> {
-    let mut shows: Vec<(String, Vec<(u32, u32, String, PathBuf)>)> = Vec::new();
+    let mut shows: Vec<(String, Vec<(u32, u32, PathBuf)>)> = Vec::new();
     for f in media_files("Videos", VIDEO) {
-        let Some((show, s, e, title)) = episode(&stem(&f)) else { continue };
+        let Some((show, s, e, _)) = episode(&stem(&f)) else { continue };
         let key = show.to_lowercase();
         match shows.iter_mut().find(|(n, _)| n.to_lowercase() == key) {
-            Some((_, v)) => v.push((s, e, title, f)),
-            None => shows.push((show, vec![(s, e, title, f)])),
+            Some((_, v)) => v.push((s, e, f)),
+            None => shows.push((show, vec![(s, e, f)])),
         }
     }
+    if shows.is_empty() {
+        return vec![];
+    }
     shows.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
-    shows
+    let n = shows.len();
+    let tiles = shows
         .into_iter()
         .map(|(name, mut eps)| {
-            eps.sort_by_key(|(s, e, _, _)| (*s, *e));
-            let n = eps.len();
-            let tiles = eps
-                .into_iter()
-                .map(|(s, e, t, f)| (format!("S{s} E{e}"), t, Act::Play(f.to_string_lossy().to_string())))
-                .collect();
-            row(format!("{name} \u{00b7} {n} episodes"), 1, true, tiles)
+            eps.sort_by_key(|(s, e, _)| (*s, *e));
+            let seasons = { let mut v: Vec<u32> = eps.iter().map(|e| e.0).collect(); v.dedup(); v.len() };
+            let sub = format!("{} season{} \u{00b7} {} episodes", seasons, if seasons == 1 { "" } else { "s" }, eps.len());
+            (name, sub, Act::Play(eps[0].2.to_string_lossy().to_string()))
         })
-        .collect()
+        .collect();
+    vec![row(format!("On USB and this PC \u{00b7} {n} shows"), 1, true, tiles)]
 }
 
 /// Music: songs by folder (album).
@@ -308,7 +300,7 @@ pub fn music_rows() -> Vec<Row> {
 pub fn games_rows() -> Vec<Row> {
     let all = apps();
     let games: Vec<&App> = all.iter().filter(|a| a.categories.contains("Game")).collect();
-    if games.is_empty() { vec![] } else { vec![row("Games and launchers", 0, false, app_tiles(&games))] }
+    if games.is_empty() { vec![] } else { vec![row("Games and launchers", 0, true, app_tiles(&games))] }
 }
 
 /// Quick settings, as (section, label, command).
@@ -316,10 +308,10 @@ pub const PANEL: &[(&str, &str, &str)] = &[
     ("Volume", "Volume up", "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"),
     ("", "Volume down", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),
     ("", "Mute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
-    ("Power", "Sleep", "systemctl suspend"),
+    ("System", "Sleep", "systemctl suspend"),
     ("", "Restart", "systemctl reboot"),
     ("", "Turn off", "systemctl poweroff"),
-    ("", "Close", ""),
+    ("More", "Close", ""),
 ];
 
 /// The time, like "9:41 PM".

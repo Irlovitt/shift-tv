@@ -1,107 +1,128 @@
-// Shift's interface, matching Shift on Fire TV: same top bar, rows, tiles, highlight and Quick settings.
-// Sizes are Fire TV's dp values; shift-display sets the scale so 1080p looks the same as on a TV.
+// Shift's interface, matching Shift on Fire TV one to one. Every size, color and font size below is
+// the Fire TV value (TV Material dark theme and Shift's own), in dp; shift-display scales so a 1080p
+// screen looks like a 1080p Fire TV.
+
+import "../fonts/Roboto-Regular.ttf";
+import "../fonts/Roboto-Medium.ttf";
 
 export struct Tile { label: string, sub: string }
-// kind 0: app tile (16:9, name below). kind 1: poster (2:3, title and detail below). kind 2: text only.
-export struct TileRow { title: string, kind: int, divider: bool, y: length, tiles: [Tile] }
-export struct PanelItem { section: string, label: string }
+// kind 0: app tile (200dp 16:9, name below). kind 1: poster (130x195, one or two lines below).
+// style 0: big title (titleLarge). style 1: divider, then title (titleMedium), as in Movies/Shows/Games.
+export struct TileRow { title: string, kind: int, style: int, y: length, tiles: [Tile] }
+export struct PanelItem { section: string, label: string, y: length }
 
-global Theme {
+global Fire {
+    // Shift's colors.
     out property <color> background: #101418;
     out property <color> tile: #1e252d;
     out property <color> panel: #1b222a;
     out property <color> quiet: #b8c2cc;
     out property <color> accent: #4f8cff;
+    out property <color> glow: #4f8cffb3;
+    // TV Material dark theme.
+    out property <color> on-surface: #e6e1e5;
+    out property <color> surface-variant: #49454f;
+    out property <color> inverse-on-surface: #313033;
+    out property <color> on-primary-container: #eaddff;
+    out property <color> secondary-container-40: #4a445866;
 }
 
-// The highlight used everywhere: white ring, soft blue glow, 5% growth.
-component Highlight inherits Rectangle {
+// Shift's highlight: white 3dp ring and a blue glow; the caller grows it.
+component Ring inherits Rectangle {
     in property <bool> on;
-    in property <length> radius: 12px;
-    border-radius: radius;
     border-width: on ? 3px : 0px;
     border-color: white;
     drop-shadow-blur: on ? 12px : 0px;
-    drop-shadow-color: on ? #4f8cffb3 : transparent;
+    drop-shadow-color: on ? Fire.glow : transparent;
 }
 
 component AppTile inherits Rectangle {
     in property <Tile> tile;
     in property <bool> selected;
     width: 200px; height: 112.5px + 8px + 20px;
-    Rectangle {
-        width: 200px; height: 112.5px; x: 0; y: 0;
+    Ring {
+        x: 0; y: 0; width: 200px; height: 112.5px;
+        on: selected; border-radius: 12px; background: Fire.tile;
         transform-scale: selected ? 1.05 : 1.0;
         animate transform-scale { duration: 120ms; }
-        Highlight { on: selected; background: Theme.tile; radius: 12px;
-            Text { text: tile.label; color: white; font-size: 16px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 24px; }
-        }
+        Text { text: tile.label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 16px; }
     }
-    Text { x: 4px; y: 112.5px + 8px; width: 196px; text: tile.label; color: Theme.quiet; font-size: 14px; overflow: elide; }
+    Text { x: 4px; y: 112.5px + 8px; width: 196px; text: tile.label; color: Fire.quiet; font-size: 14px; letter-spacing: 0.2px; overflow: elide; }
 }
 
 component PosterTile inherits Rectangle {
     in property <Tile> tile;
     in property <bool> selected;
-    width: 130px; height: 195px + 6px + 34px;
-    Rectangle {
-        width: 130px; height: 195px; x: 0; y: 0;
+    width: 130px; height: 195px + 6px + 32px;
+    Ring {
+        x: 0; y: 0; width: 130px; height: 195px;
+        on: selected; border-radius: 8px; background: Fire.panel;
         transform-scale: selected ? 1.05 : 1.0;
         animate transform-scale { duration: 120ms; }
-        Highlight { on: selected; background: Theme.panel; radius: 8px;
-            Text { text: tile.label; color: white; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 20px; }
-        }
+        Text { text: tile.label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 20px; }
     }
-    Text { x: 0; y: 195px + 6px; width: 130px; text: tile.label; color: white; font-size: 12px; overflow: elide; }
-    Text { x: 0; y: 195px + 22px; width: 130px; text: tile.sub; color: Theme.quiet; font-size: 11px; overflow: elide; }
+    Text { x: 0; y: 195px + 6px; width: 130px; text: tile.label; color: white; font-size: 12px; font-weight: 500; letter-spacing: 0.5px; overflow: elide; }
+    if tile.sub != "": Text { x: 0; y: 195px + 6px + 16px; width: 130px; text: tile.sub; color: Fire.quiet; font-size: 11px; font-weight: 500; letter-spacing: 0.5px; overflow: elide; }
 }
 
-// Pill button in Quick settings, like Fire TV's buttons: dark when idle, white when highlighted.
-component PillButton inherits Rectangle {
+// TV Material's Button as Shift styles it (DialogButton): pill, labelLarge, blue ring when highlighted.
+component TvButton inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
-    height: 44px;
-    border-radius: 22px;
-    background: selected ? #e6e1e5 : #2b2f36;
+    height: 40px;
+    border-radius: 20px;
+    background: selected ? Fire.on-surface : #49454fcc;
     border-width: selected ? 3px : 0px;
-    border-color: Theme.accent;
+    border-color: Fire.accent;
     drop-shadow-blur: selected ? 12px : 0px;
-    drop-shadow-color: #4f8cffb3;
-    Text { text: label; color: selected ? #1c1b1f : white; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+    drop-shadow-color: selected ? Fire.glow : transparent;
+    transform-scale: selected ? 1.1 : 1.0;
+    animate transform-scale, background { duration: 120ms; }
+    Text { text: label; color: selected ? Fire.inverse-on-surface : #e6e1e5cc; font-size: 14px; font-weight: 500; letter-spacing: 0.1px; horizontal-alignment: center; vertical-alignment: center; }
 }
 
-component Circle inherits Rectangle {
+component Circle inherits Ring {
     in property <bool> selected;
+    on: selected;
     width: 40px; height: 40px;
     border-radius: 20px;
     transform-scale: selected ? 1.12 : 1.0;
     animate transform-scale { duration: 120ms; }
-    border-width: selected ? 3px : 0px;
-    border-color: white;
-    drop-shadow-blur: selected ? 12px : 0px;
-    drop-shadow-color: #4f8cffb3;
 }
 
 export component Shell inherits Window {
     title: "Shift";
     no-frame: true;
-    background: Theme.background;
+    background: Fire.background;
+    default-font-family: "Roboto";
 
     in property <[string]> tabs;
     in-out property <int> tab: 0;
     in property <[TileRow]> rows;
     in property <string> message;
-    // Where the highlight is: the top bar (top-index >= 0: 0 profile, 1.. tabs, then gear), a row, or the panel.
+    // Highlight: top bar (top-index: 0 profile, 1.. tabs, then gear), a row (sel-row/sel-col),
+    // a header button (header-selected), or Quick settings.
     in property <int> top-index: 1;
     in property <int> sel-row: -1;
     in property <int> sel-col: 0;
     in property <length> scroll;
     in property <string> clock;
     in property <string> avatar;
+    in property <color> avatar-color: #4f8cff;
+    // Home's featured banner.
+    in property <bool> banner;
+    in property <string> banner-title;
+    in property <string> banner-sub;
+    // A button above the rows, like "Set up Movies" (with a note beside it).
+    in property <string> header-button;
+    in property <string> header-note;
+    in property <bool> header-selected;
     in property <bool> panel-open;
     in property <[PanelItem]> panel-items;
     in property <int> panel-index;
     callback key(string);
+
+    property <bool> tabs-focused: top-index >= 1 && top-index <= tabs.length;
 
     forward-focus: keys;
     keys := FocusScope {
@@ -115,66 +136,97 @@ export component Shell inherits Window {
             reject
         }
 
-        // Fire TV's layout: 48dp sides, 24dp top and bottom.
+        // padding(horizontal = 48dp, vertical = 24dp)
         Rectangle {
             x: 48px; y: 24px; width: parent.width - 96px; height: parent.height - 48px;
 
-            // Top bar: profile, tabs, gear, clock.
+            // TopBar: avatar, 16dp, TabRow (pill indicator, 8dp separators), 12dp, gear, 16dp, clock.
             HorizontalLayout {
-                y: 0; height: 48px; spacing: 0px; alignment: start;
-                Rectangle { width: 48px;
-                    Circle { selected: top-index == 0; background: Theme.accent;
-                        Text { text: avatar; color: white; font-size: 17px; font-weight: 600; }
+                x: 0; y: 0; width: parent.width; height: 40px; alignment: start;
+                Rectangle { width: 40px;
+                    Circle { selected: top-index == 0; background: avatar-color;
+                        Text { text: avatar; color: white; font-size: 16.8px; font-weight: 600; }
                     }
                 }
                 Rectangle { width: 16px; }
-                for t[i] in tabs: Rectangle {
-                    width: label.preferred-width + 28px + 8px;
-                    Rectangle {
-                        width: parent.width - 8px; height: 36px;
-                        border-radius: 18px;
-                        background: (top-index == i + 1) ? #e6e1e5 : (i == tab ? #39404a : transparent);
-                        animate background { duration: 120ms; }
+                HorizontalLayout {
+                    horizontal-stretch: 1; spacing: 8px; alignment: start;
+                    for t[i] in tabs: Rectangle {
+                        width: label.preferred-width + 28px;
+                        // The pill: light when the tab row has the highlight, faint otherwise.
+                        if i == tab: Rectangle {
+                            border-radius: self.height / 2;
+                            background: tabs-focused ? Fire.on-surface : Fire.secondary-container-40;
+                            animate background { duration: 150ms; }
+                        }
                         label := Text {
-                            text: t; font-size: 16px;
-                            color: (top-index == i + 1) ? #1c1b1f : (i == tab ? white : Theme.quiet);
+                            text: t; font-size: 16px; font-weight: 500; letter-spacing: 0.2px;
+                            color: i == tab ? (tabs-focused ? Fire.surface-variant : Fire.on-primary-container)
+                                           : (tabs-focused ? Fire.on-surface : #e6e1e566);
                         }
                     }
                 }
-                Rectangle { horizontal-stretch: 1; }
-                Rectangle { width: 52px;
-                    Circle { selected: top-index == tabs.length + 1; background: Theme.tile;
-                        Text { text: "⚙"; color: white; font-size: 22px; }
+                Rectangle { width: 12px; }
+                Rectangle { width: 40px;
+                    Circle { selected: top-index == tabs.length + 1; background: Fire.tile;
+                        Path { width: 22px; height: 22px; viewbox-width: 22; viewbox-height: 22; fill: white; fill-rule: evenodd;
+                            commands: "M 9.10 3.08 L 9.45 0.11 L 12.55 0.11 L 12.90 3.08 L 15.25 4.06 L 15.25 4.06 L 17.60 2.20 L 19.80 4.40 L 17.94 6.75 L 18.92 9.10 L 18.92 9.10 L 21.89 9.45 L 21.89 12.55 L 18.92 12.90 L 17.94 15.25 L 17.94 15.25 L 19.80 17.60 L 17.60 19.80 L 15.25 17.94 L 12.90 18.92 L 12.90 18.92 L 12.55 21.89 L 9.45 21.89 L 9.10 18.92 L 6.75 17.94 L 6.75 17.94 L 4.40 19.80 L 2.20 17.60 L 4.06 15.25 L 3.08 12.90 L 3.08 12.90 L 0.11 12.55 L 0.11 9.45 L 3.08 9.10 L 4.06 6.75 L 4.06 6.75 L 2.20 4.40 L 4.40 2.20 L 6.75 4.06 L 9.10 3.08 Z M 14.30 11.00 A 3.30 3.30 0 1 0 7.70 11.00 A 3.30 3.30 0 1 0 14.30 11.00 Z"; }
                     }
                 }
                 Rectangle { width: 16px; }
                 Text { text: clock; color: white; font-size: 22px; vertical-alignment: center; }
             }
 
-            // Content below the top bar; rows snap so the chosen one is at the top.
+            // Spacer(20dp), then the tab's content.
             Rectangle {
-                x: 0; y: 48px + 24px; width: parent.width; height: parent.height - 48px - 24px;
+                x: 0; y: 40px + 20px; width: parent.width; height: parent.height - 60px;
                 clip: true;
-                if message != "": Text { x: 0; y: 0; width: parent.width; text: message; color: Theme.quiet; font-size: 16px; wrap: word-wrap; }
                 Rectangle {
                     x: 0; y: -scroll; width: parent.width; height: 100000px;
                     animate y { duration: 160ms; easing: ease-out; }
+
+                    // Home's featured banner (200dp, 16dp corners, fade from the left).
+                    if banner: Rectangle {
+                        x: 0; y: 0; width: parent.width; height: 200px;
+                        border-radius: 16px; background: Fire.tile; clip: true;
+                        Rectangle { background: @linear-gradient(90deg, #101418e6 0%, #10141800 100%); }
+                        VerticalLayout {
+                            x: 32px; y: 0; height: 200px; alignment: center;
+                            Text { text: banner-title; color: white; font-size: 36px; }
+                            Text { text: banner-sub; color: Fire.quiet; font-size: 16px; font-weight: 500; letter-spacing: 0.2px; }
+                        }
+                    }
+
+                    // A setup button above the rows, like on Fire TV's Movies and Games tabs.
+                    if header-button != "": HorizontalLayout {
+                        x: 0; y: 0; height: 40px; spacing: 12px; alignment: start;
+                        TvButton { width: 190px; label: header-button; selected: header-selected; }
+                        Text { text: header-note; color: Fire.quiet; font-size: 12px; font-weight: 500; letter-spacing: 0.5px; vertical-alignment: center; }
+                    }
+
+                    if message != "": Text { x: 0; y: header-button != "" ? 56px : 0px; width: parent.width; text: message; color: Fire.quiet; font-size: 16px; wrap: word-wrap; }
+
                     for r[ri] in rows: Rectangle {
                         x: 0; y: r.y; width: parent.width; height: 320px;
-                        if r.divider: Rectangle { x: 0; y: 4px; width: parent.width; height: 1px; background: #ffffff33; }
-                        Text { x: 0; y: r.divider ? 11px : 0px; text: r.title; color: white; font-size: r.divider ? 16px : 22px; font-weight: r.divider ? 500 : 400; horizontal-alignment: left; }
+                        // Movies/Shows/Games rows: 1dp divider (4dp above, 6dp below), titleMedium; Home: titleLarge.
+                        if r.style == 1: Rectangle { x: 0; y: 4px; width: parent.width; height: 1px; background: #ffffff33; }
+                        Text {
+                            x: 0; y: r.style == 1 ? 11px + 10px : 0px;
+                            text: r.title; color: white; horizontal-alignment: left;
+                            font-size: r.style == 1 ? 16px : 22px; font-weight: r.style == 1 ? 500 : 400; letter-spacing: r.style == 1 ? 0.2px : 0px;
+                        }
+                        // LazyRow: 14dp start/top/bottom padding, 40dp end, 16dp (apps) or 14dp (posters) between tiles.
                         Rectangle {
-                            property <length> pitch: r.kind == 1 ? 146px : 216px;
+                            property <length> pitch: r.kind == 1 ? 144px : 216px;
                             property <length> tile-w: r.kind == 1 ? 130px : 200px;
-                            y: (r.divider ? 11px : 0px) + 30px + 14px;
-                            height: r.kind == 1 ? 235px : 140.5px;
-                            // Slides sideways to keep the highlighted tile on screen.
+                            y: (r.style == 1 ? 11px + 10px + 24px + 10px : 28px) + 14px;
+                            height: r.kind == 1 ? 233px : 140.5px;
                             x: 14px + ((ri == sel-row) ? min(0px, parent.width - 14px - 40px - sel-col * pitch - tile-w) : 0px);
                             animate x { duration: 160ms; easing: ease-out; }
                             for t[ti] in r.tiles: Rectangle {
-                                x: ti * pitch; y: 0; width: tile-w; height: r.kind == 1 ? 235px : 140.5px;
-                                if r.kind == 1: PosterTile { tile: t; selected: ri == sel-row && ti == sel-col; }
-                                if r.kind != 1: AppTile { tile: t; selected: ri == sel-row && ti == sel-col; }
+                                x: ti * pitch; y: 0; width: tile-w; height: parent.height;
+                                if r.kind == 1: PosterTile { x: 0; y: 0; tile: t; selected: ri == sel-row && ti == sel-col; }
+                                if r.kind != 1: AppTile { x: 0; y: 0; tile: t; selected: ri == sel-row && ti == sel-col; }
                             }
                         }
                     }
@@ -182,17 +234,18 @@ export component Shell inherits Window {
             }
         }
 
-        // Quick settings: a 420dp panel from the right over a dimmed screen, like on Fire TV.
+        // Quick settings: 60% black over the screen; a 420dp panel on the right, 28dp padding, 12dp spacing.
         if panel-open: Rectangle {
             background: #00000099;
             Rectangle {
-                x: parent.width - 420px; width: 420px; height: parent.height;
-                background: Theme.panel;
+                x: parent.width - 420px; y: 0; width: 420px; height: parent.height;
+                background: Fire.panel;
                 Text { x: 28px; y: 28px; text: "Quick settings"; color: white; font-size: 24px; }
+                // Section labels (labelLarge, 8dp above) and full-width buttons, as on Fire TV.
                 for it[i] in panel-items: Rectangle {
-                    x: 28px; y: 80px + i * 62px; width: 364px; height: 56px;
-                    if it.section != "": Text { x: 0; y: -4px; text: it.section; color: Theme.quiet; font-size: 12px; horizontal-alignment: left; }
-                    PillButton { y: 12px; width: 364px; label: it.label; selected: i == panel-index; }
+                    x: 28px; y: it.y; width: 364px; height: it.section != "" ? 40px + 32px : 40px;
+                    if it.section != "": Text { x: 0; y: 8px; text: it.section; color: Fire.quiet; font-size: 14px; font-weight: 500; letter-spacing: 0.1px; }
+                    TvButton { x: 0; y: it.section != "" ? 32px : 0px; width: 364px; label: it.label; selected: i == panel-index; }
                 }
             }
         }
