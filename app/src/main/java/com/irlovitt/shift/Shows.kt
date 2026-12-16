@@ -120,12 +120,12 @@ fun LocalShowRows(title: String, key: Int, load: () -> List<LocalShow>) {
         val next = remember(list, key) { list.mapNotNull { s -> Shows.nextUp(context, s)?.takeIf { e -> Movies.resumeAt(context, e.file.uri) > 0 || s.episodes.any { Shows.isWatched(context, it.file.uri) } }?.let { s to it } } }
         if (next.isNotEmpty()) {
             RowTitle("Next up · $title")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 40.dp)) {
                 items(next, key = { it.second.file.uri }) { (s, e) -> ShowTile(s, Shows.label(e)) { playEpisode(context, e) } }
             }
         }
         RowTitle("$title · ${list.size} shows")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 40.dp)) {
             items(list, key = { it.name }) { s -> ShowTile(s, "${s.seasons.size} season${if (s.seasons.size == 1) "" else "s"} · ${s.episodes.size} episodes") { open = s } }
         }
     }
@@ -155,7 +155,7 @@ private fun ShowTile(s: LocalShow, sub: String, onClick: () -> Unit) {
             glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
             modifier = Modifier.size(width = 130.dp, height = 195.dp),
         ) {

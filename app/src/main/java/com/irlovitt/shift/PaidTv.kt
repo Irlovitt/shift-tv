@@ -84,7 +84,7 @@ fun PaidTvRow() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp).height(1.dp).background(Color(0x33FFFFFF)))
         Text("Live TV services", style = MaterialTheme.typography.titleMedium, color = Color.White)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 40.dp)) {
             items(installed, key = { it.first.name }) { (service, app) ->
                 ServiceTile(service.name, app) { InstalledApps.launch(context, app.packageName) }
             }
@@ -115,7 +115,7 @@ private fun ServiceTile(label: String, app: TvApp?, onClick: () -> Unit) {
         glow = focusGlow(),
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
         colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
         modifier = Modifier.size(width = 200.dp, height = 112.dp),
     ) {

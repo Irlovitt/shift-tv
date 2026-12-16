@@ -191,7 +191,7 @@ private fun GameRow(title: String, games: List<Game>, tileHeight: androidx.compo
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!first) RowDivider()
         Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 40.dp)) {
             items(games, key = { it.path }) { game -> GameTile(game, tileHeight) { onPlay(game) } }
         }
     }
@@ -213,7 +213,7 @@ private fun GameTile(game: Game, artHeight: androidx.compose.ui.unit.Dp, onClick
             glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
             modifier = Modifier.size(width = artHeight * aspect, height = artHeight),
         ) {
@@ -393,7 +393,7 @@ private fun AndroidGamesRow(games: List<TvApp>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         RowDivider()
         Text("Android and cloud games", style = MaterialTheme.typography.titleMedium, color = Color.White)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 40.dp)) {
             items(games, key = { it.packageName }) { app ->
                 AppGameTile(app.label, app.art) { InstalledApps.launch(context, app.packageName) }
             }
@@ -411,7 +411,7 @@ private fun AppGameTile(label: String, art: ImageBitmap?, onClick: () -> Unit) {
             glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
             modifier = Modifier.size(width = 240.dp, height = 135.dp),
         ) {

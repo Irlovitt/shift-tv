@@ -59,7 +59,7 @@ fun HomeMediaRows(refreshKey: Int) {
 private fun MediaRow(title: String, items: List<History.Item>) {
     val context = LocalContext.current
     Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 14.dp, end = 40.dp, top = 14.dp, bottom = 14.dp)) {
         items(items, key = { title + it.key }) { item -> MediaTile(item) { resume(context, item) } }
     }
     Spacer(Modifier.height(8.dp))
@@ -91,7 +91,7 @@ private fun MediaTile(item: History.Item, onClick: () -> Unit) {
             glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
             modifier = Modifier.size(width = 200.dp, height = 112.dp),
         ) {

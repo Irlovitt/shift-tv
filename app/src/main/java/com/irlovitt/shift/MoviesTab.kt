@@ -89,7 +89,7 @@ private fun MovieRow(title: String, key: Int, onOpen: ((Movie) -> Unit)? = null,
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp).height(1.dp).background(Color(0x33FFFFFF)))
         Text("$title · ${list.size}", style = MaterialTheme.typography.titleMedium, color = Color.White)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 40.dp)) {
             items(list, key = { it.file.uri }) { m -> PosterTile(m) { if (onOpen != null) onOpen(m) else open = m } }
         }
     }
@@ -108,7 +108,7 @@ private fun PosterTile(m: Movie, onClick: () -> Unit) {
             glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
             modifier = Modifier.size(width = 130.dp, height = 195.dp),
         ) {

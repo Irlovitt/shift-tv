@@ -366,7 +366,7 @@ private fun HomeSection(
             Text(row.displayTitle(), style = MaterialTheme.typography.titleLarge, color = Color.White)
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(vertical = 12.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 40.dp, top = 14.dp, bottom = 14.dp),
             ) {
                 items(shown, key = { it.id }) { entry ->
                     EntryTile(entry, rowActions, Modifier.width(200.dp))
@@ -441,7 +441,7 @@ private fun AppsSection(entries: List<HomeEntry>, hiddenCount: Int, actions: Til
             columns = GridCells.Adaptive(200.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 40.dp, top = 14.dp, bottom = 14.dp),
         ) {
             items(entries, key = { it.id }) { entry -> EntryTile(entry, actions) }
         }
@@ -485,7 +485,7 @@ private fun EntryTile(entry: HomeEntry, actions: TileActions, modifier: Modifier
             onClick = { if (!moving) actions.onClick(entry) },
             onLongClick = { if (!moving) actions.onLongClick(entry) },
             shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)

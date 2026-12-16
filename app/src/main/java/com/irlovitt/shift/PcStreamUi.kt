@@ -57,7 +57,7 @@ fun PcGamesRow() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp).height(1.dp).background(Color(0x33FFFFFF)))
         Text("Stream from your PC", style = MaterialTheme.typography.titleMedium, color = Color.White)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(end = 40.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp, end = 40.dp)) {
             items(apps.orEmpty(), key = { "${it.host.address}/${it.id}" }) { app -> PcAppTile(app) { StreamActivity.start(context, app) } }
             item(key = "add") {
                 PcTile(if (hosts.isEmpty()) "+  Add a PC" else "+  Add or manage PCs", null) { setupOpen = true }
@@ -92,7 +92,7 @@ private fun PcTile(label: String, art: ImageBitmap?, onClick: () -> Unit) {
             glow = focusGlow(),
             onClick = onClick,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             colors = ClickableSurfaceDefaults.colors(containerColor = PanelColor, focusedContainerColor = PanelColor),
             modifier = Modifier.size(width = 135.dp, height = 180.dp),
         ) {
