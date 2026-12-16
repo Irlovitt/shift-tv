@@ -54,6 +54,13 @@ enum class Console(
         listOf("psp"), listOf("cso")),
     Arcade("Arcade", "fbneo", "Arcade (FinalBurn Neo)", "FBNeo - Arcade Games",
         listOf("arcade", "fbneo", "mame", "neogeo"), emptyList()),
+    TG16("TurboGrafx-16", "mednafen_pce_fast", "NEC - PC Engine / CD (Beetle PCE FAST)", "NEC - PC Engine - TurboGrafx 16",
+        listOf("tg16", "turbografx16", "turbografx", "pce", "pcengine"), listOf("pce", "sgx")),
+    Atari2600("Atari 2600", "stella", "Atari - 2600 (Stella)", "Atari - 2600", listOf("atari2600", "2600", "a2600"), listOf("a26")),
+    Atari7800("Atari 7800", "prosystem", "Atari - 7800 (ProSystem)", "Atari - 7800", listOf("atari7800", "7800", "a7800"), listOf("a78")),
+    Lynx("Atari Lynx", "handy", "Atari - Lynx (Handy)", "Atari - Lynx", listOf("lynx", "atarilynx"), listOf("lnx")),
+    NGP("Neo Geo Pocket", "mednafen_ngp", "SNK - Neo Geo Pocket / Color (Beetle NeoPop)", "SNK - Neo Geo Pocket Color",
+        listOf("ngp", "ngpc", "neogeopocket"), listOf("ngp", "ngpc")),
     // Consoles too demanding for Shift's built-in emulation: play them with an emulator app you add.
     DS("Nintendo DS", "", "", "Nintendo - Nintendo DS", listOf("nds", "ds", "nintendods"), listOf("nds")),
     Saturn("Saturn", "", "", "Sega - Saturn", listOf("saturn", "segasaturn"), emptyList()),

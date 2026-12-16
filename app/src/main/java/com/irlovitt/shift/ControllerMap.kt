@@ -37,6 +37,11 @@ object ControllerMap {
         )
         Console.N64 -> listOf(b("A", R_B), b("B", R_Y), b("Z", R_L2), b("L", R_L), b("R", R_R), b("Start", R_START))
         Console.Arcade -> listOf(b("Button 1", R_B), b("Button 2", R_A), b("Button 3", R_Y), b("Button 4", R_X), b("Button 5", R_L), b("Button 6", R_R), b("Start", R_START), b("Coin", R_SELECT))
+        Console.TG16 -> listOf(b("I", R_A), b("II", R_B), b("Run", R_START), b("Select", R_SELECT))
+        Console.Atari2600 -> listOf(b("Fire", R_B), b("Reset", R_START), b("Select", R_SELECT))
+        Console.Atari7800 -> listOf(b("Button 1", R_B), b("Button 2", R_A), b("Pause", R_START), b("Reset", R_SELECT))
+        Console.Lynx -> listOf(b("A", R_A), b("B", R_B), b("Option 1", R_L), b("Option 2", R_R), b("Pause", R_START))
+        Console.NGP -> listOf(b("A", R_B), b("B", R_A), b("Option", R_START))
         // Played in the viewer's own emulator app, which has its own control settings.
         else -> emptyList()
     }
