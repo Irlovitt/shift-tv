@@ -32,8 +32,25 @@ object FreeTv {
         ),
         Source(
             "samsung", "Samsung TV Plus",
-            listOf("https://i.mjh.nz/SamsungTVPlus/us.m3u8"),
-            listOf("https://i.mjh.nz/SamsungTVPlus/us.xml.gz"),
+            listOf("https://i.mjh.nz/SamsungTVPlus/us.m3u8", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u"),
+            listOf("https://i.mjh.nz/SamsungTVPlus/us.xml.gz", "https://i.mjh.nz/SamsungTVPlus/all.xml.gz"),
+        ),
+        Source(
+            "plex", "Plex",
+            listOf("https://i.mjh.nz/Plex/us.m3u8", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_us.m3u"),
+            listOf("https://i.mjh.nz/Plex/us.xml.gz", "https://i.mjh.nz/Plex/all.xml.gz"),
+        ),
+        Source(
+            "roku", "The Roku Channel",
+            listOf("https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/roku_all.m3u", "https://i.mjh.nz/Roku/all.m3u8"),
+            listOf("https://github.com/matthuisman/i.mjh.nz/raw/master/Roku/all.xml.gz"),
+        ),
+        Source("tubi", "Tubi (live channels)", listOf("https://www.apsattv.com/tubi.m3u"), emptyList()),
+        Source("lg", "LG Channels", listOf("https://www.apsattv.com/lg.m3u"), emptyList()),
+        Source("pbs", "PBS (local stations)", listOf("https://i.mjh.nz/PBS/all.m3u8"), listOf("https://i.mjh.nz/PBS/all.xml.gz", "https://i.mjh.nz/PBS/all.xml")),
+        Source(
+            "freetv", "Free-TV (news and broadcasters' own free streams)",
+            listOf("https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8"), emptyList(),
         ),
     )
 
@@ -105,7 +122,14 @@ object FreeTv {
         val on = enabled(context)
         return allSources(context).filter { it.id in on }.flatMap { src ->
             val file = fetch(context, "${src.id}.m3u", src.playlists, 6 * 3_600_000L) ?: return@flatMap emptyList<Channel>()
-            parseM3u(file.readText(), src)
+            val text = file.readText()
+            // Many playlists name their own guide in the first line.
+            text.lineSequence().firstOrNull { it.startsWith("#EXTM3U") }?.let { header ->
+                attr.findAll(header).firstOrNull { it.groupValues[1].lowercase() in setOf("url-tvg", "x-tvg-url") }
+                    ?.groupValues?.get(2)?.split(',')?.firstOrNull()?.trim()?.takeIf { it.startsWith("http") }
+                    ?.let { cacheFile(context, "${src.id}.tvgurl").writeText(it) }
+            }
+            parseM3u(text, src)
         }
     }
 
@@ -150,7 +174,9 @@ object FreeTv {
         val until = now + hours * 3_600_000L
         val out = HashMap<Long, MutableList<TvProgram>>()
         channels.groupBy { it.tv.source }.forEach { (sourceName, list) ->
-            val src = allSources(context).firstOrNull { it.name == sourceName } ?: return@forEach
+            val base = allSources(context).firstOrNull { it.name == sourceName } ?: return@forEach
+            val fromPlaylist = cacheFile(context, "${base.id}.tvgurl").takeIf { it.exists() }?.readText()?.trim()
+            val src = base.copy(guides = (base.guides + listOfNotNull(fromPlaylist)).distinct())
             if (src.guides.isEmpty()) return@forEach
             val byEpg = list.filter { it.epgId != null }.groupBy { it.epgId!! }
             if (byEpg.isEmpty()) return@forEach
