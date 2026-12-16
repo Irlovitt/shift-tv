@@ -32,6 +32,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -164,6 +167,8 @@ fun QuickPanel(state: ShiftState) {
             SectionLabel("Shift updates")
             val update = state.update
             val progress = state.updateProgress
+            var checking by remember { mutableStateOf(false) }
+            var updateFailed by remember { mutableStateOf(false) }
             Text(
                 when {
                     progress != null && progress >= 100 && SelfSetup.isSetUp(context) -> "Installing… Shift will close and reopen by itself in a few seconds."
@@ -175,19 +180,28 @@ fun QuickPanel(state: ShiftState) {
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            DialogButton(if (update != null) "Update now" else "Check for updates") {
-                if (progress != null) return@DialogButton
-                scope.launch {
-                    val target = update ?: withContext(Dispatchers.IO) { Updater.check(context) }.also { state.update = it }
-                    if (target != null) {
-                        state.updateProgress = 0
-                        withContext(Dispatchers.IO) {
-                            Updater.downloadAndInstall(context, target) { p -> scope.launch { state.updateProgress = p } }
+            if (progress != null || checking) {
+                // While it works, the button becomes a grayed-out progress bar.
+                UpdateProgressBar(if (checking) null else progress)
+            } else {
+                DialogButton(if (update != null) "Update now" else "Check for updates") {
+                    updateFailed = false
+                    scope.launch {
+                        checking = update == null
+                        val target = update ?: withContext(Dispatchers.IO) { Updater.check(context) }.also { state.update = it }
+                        checking = false
+                        if (target != null) {
+                            state.updateProgress = 0
+                            val ok = withContext(Dispatchers.IO) {
+                                Updater.downloadAndInstall(context, target) { p -> scope.launch { state.updateProgress = p } }
+                            }
+                            if (!ok) { updateFailed = true; state.updateProgress = null }
+                            else if (!SelfSetup.isSetUp(context)) { kotlinx.coroutines.delay(15_000); state.updateProgress = null }
                         }
-                        if (!SelfSetup.isSetUp(context)) state.updateProgress = null
                     }
                 }
             }
+            if (updateFailed) Text("The update didn't download. Check the internet connection and try again.", color = Accent, style = MaterialTheme.typography.bodySmall)
 
             SectionLabel("More")
             DialogButton("Fire TV settings") {
@@ -249,4 +263,35 @@ private fun SectionLabel(text: String) {
 private fun adjustVolume(context: Context, direction: Int) {
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
     audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+}
+
+/** A grayed-out bar that fills as the update downloads; holds the highlight so it doesn't jump away. */
+@Composable
+private fun UpdateProgressBar(percent: Int?) {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val fraction = ((percent ?: 0).coerceIn(0, 100)) / 100f
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .background(Color(0xFF3A434E), androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            .then(if (focused) Modifier.border(2.dp, Color(0x88FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) else Modifier),
+    ) {
+        Box(Modifier.fillMaxWidth(fraction).height(44.dp).background(Accent.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)))
+        Text(
+            when {
+                percent == null -> "Checking for updates\u2026"
+                percent >= 100 -> "Installing\u2026"
+                else -> "Downloading\u2026 $percent%"
+            },
+            color = Color(0xFFB8C0CA),
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+    }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
