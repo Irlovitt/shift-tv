@@ -367,6 +367,25 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun PreviewWindow(channel: TvChannel?) {
     val context = LocalContext.current
+    // Only play while the guide is on screen: opening a channel full screen (or leaving Shift)
+    // pauses the guide, and the preview must go quiet or the two play over each other.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var visible by remember { mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> visible = false
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> visible = true
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    if (!visible) {
+        Box(Modifier.size(width = 288.dp, height = 162.dp).background(Color.Black, RoundedCornerShape(8.dp)))
+        return
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(width = 288.dp, height = 162.dp).background(Color.Black, RoundedCornerShape(8.dp)),
