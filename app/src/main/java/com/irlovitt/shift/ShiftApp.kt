@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class)
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class)
 
 package com.irlovitt.shift
 
@@ -134,7 +134,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent)) {
         Box(modifier = Modifier.fillMaxSize().background(Background)) {
-            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = state.screenMargin.dp, vertical = (24 + (state.screenMargin - 48).coerceAtLeast(0) / 2).dp)) {
                 TopBar(
                     state = state,
                     sections = sections,
@@ -144,7 +144,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
                 Spacer(Modifier.height(20.dp))
                 when (sections[selected]) {
                     Section.Home -> HomeSection(state, apps, entries, focused, tileActions)
-                    Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
+                    Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { state.guarded("Enter the PIN to show hidden apps") { showHidden = true } })
                     Section.Movies -> MoviesTab(refreshKey)
                     Section.Shows -> ShowsTab(refreshKey)
                     Section.Music -> MusicTab(refreshKey)
@@ -186,6 +186,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
             }
             if (state.panelOpen) QuickPanel(state)
             if (state.showPicker) ProfilePicker(state)
+            PinPrompt(state)
         }
 
         optionsFor?.let { entry ->
@@ -664,7 +665,7 @@ private fun AdvancedScreen(state: ShiftState) {
     var page by remember { mutableStateOf("menu") }
     var settingUp by remember { mutableStateOf(false) }
     fun back() {
-        page = when (page) { "tabs", "home" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
+        page = when (page) { "tabs", "home", "fit" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
     }
     fun open(id: String) { state.advancedEntry = id; page = id }
     BackHandler { back() }
@@ -672,7 +673,7 @@ private fun AdvancedScreen(state: ShiftState) {
     val entries = listOf("shift", "tv", "custom", "data", "perms", "testing")
     val requesters = remember { entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     val title = when (page) {
-        "custom" -> "Customization"; "tabs" -> "Tabs"; "home" -> "Home button"; "tv" -> "About this TV"; "shift" -> "About Shift"
+        "custom" -> "Customization"; "tabs" -> "Tabs"; "home" -> "Home button"; "fit" -> "Screen fit"; "tv" -> "About this TV"; "shift" -> "About Shift"
         "perms" -> "Permissions"; "testing" -> "Testing"; else -> "Advanced settings"
     }
     Box(Modifier.fillMaxSize().trapFocus().background(Color(0xF7101418)).padding(horizontal = 64.dp, vertical = 32.dp)) {
@@ -682,7 +683,7 @@ private fun AdvancedScreen(state: ShiftState) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    if (page != "menu") Text("Advanced settings" + if (page == "tabs" || page == "home") "  \u203A  Customization" else "", color = QuietText, style = MaterialTheme.typography.labelLarge)
+                    if (page != "menu") Text("Advanced settings" + if (page == "tabs" || page == "home" || page == "fit") "  \u203A  Customization" else "", color = QuietText, style = MaterialTheme.typography.labelLarge)
                     Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
                 }
                 DialogButton(if (page == "menu") "Done" else "Back", Modifier.width(140.dp)) { back() }
@@ -701,6 +702,7 @@ private fun AdvancedScreen(state: ShiftState) {
                 "custom" -> {
                     MenuEntry("Home button", if (HomeTakeover.wanted(context) && HomeTakeover.helperOn(context)) "Opens Shift" else "Opens Fire TV home", Modifier.focusRequesterIf(first, true)) { page = "home" }
                     MenuEntry("Tabs", "${Section.entries.size - 1 - state.hiddenTabs.size} of ${Section.entries.size - 1} shown") { page = "tabs" }
+                    MenuEntry("Screen fit", "Edges cut off? Move Shift in from the sides") { page = "fit" }
                 }
                 "tabs" -> {
                     Text("Hide what you don't use. Hidden tabs keep their settings and come back as they were. Home always shows.", color = QuietText)
@@ -710,6 +712,15 @@ private fun AdvancedScreen(state: ShiftState) {
                     }
                 }
                 "home" -> HomeButtonPage(first)
+                "fit" -> {
+                    Text("Some TVs crop the picture's edges. Move Shift in until the white frame below sits fully on screen. (Fire TV's own Display settings \u2192 Calibrate display does the same for every app.)", color = QuietText)
+                    InfoLine("Side margin", "${state.screenMargin}")
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DialogButton("Move in", Modifier.width(180.dp).focusRequesterIf(first, true)) { state.changeScreenMargin(state.screenMargin + 8) }
+                        DialogButton("Move out", Modifier.width(180.dp)) { state.changeScreenMargin(state.screenMargin - 8) }
+                        DialogButton("Reset", Modifier.width(140.dp)) { state.changeScreenMargin(48) }
+                    }
+                }
                 "perms" -> {
                     val usb = GameLibrary.hasAnyAccess(context)
                     val usage = AppCloser.hasUsageAccess(context)
@@ -733,6 +744,7 @@ private fun AdvancedScreen(state: ShiftState) {
             }
         }
     }
+    if (page == "fit") Box(Modifier.fillMaxSize().padding(horizontal = state.screenMargin.dp, vertical = (24 + (state.screenMargin - 48).coerceAtLeast(0) / 2).dp).border(4.dp, Color.White))
     androidx.compose.runtime.LaunchedEffect(page) {
         runCatching { if (page == "menu") requesters.getValue(state.advancedEntry).requestFocus() else first.requestFocus() }
     }

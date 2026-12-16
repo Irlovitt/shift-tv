@@ -5,7 +5,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-data class Profile(val id: String, val name: String, val color: Int)
+/**
+ * A person's profile. [icon] is an emoji (blank shows the first letter); [locked] needs the
+ * parental PIN to switch to; [kids] needs the PIN for settings and home-screen changes.
+ */
+data class Profile(val id: String, val name: String, val color: Int, val icon: String = "", val locked: Boolean = false, val kids: Boolean = false)
 
 data class Folder(val id: String, val name: String, val packages: List<String>)
 
@@ -26,14 +30,14 @@ class Store(context: Context) {
             val arr = JSONArray(raw)
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
-                Profile(o.getString("id"), o.getString("name"), o.getInt("color"))
+                Profile(o.getString("id"), o.getString("name"), o.getInt("color"), o.optString("icon"), o.optBoolean("locked"), o.optBoolean("kids"))
             }
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: listOf(DEFAULT_PROFILE)
     }
 
     fun saveProfiles(profiles: List<Profile>) {
         val arr = JSONArray()
-        profiles.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color)) }
+        profiles.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("color", it.color).put("icon", it.icon).put("locked", it.locked).put("kids", it.kids)) }
         prefs.edit().putString(KEY_PROFILES, arr.toString()).apply()
     }
 
@@ -41,6 +45,10 @@ class Store(context: Context) {
         val saved = prefs.getString(KEY_ACTIVE, null)
         return profiles.firstOrNull { it.id == saved }?.id ?: profiles.first().id
     }
+
+    // The household's parental PIN, stored only as a salted, slow hash.
+    fun pinHash(): String? = prefs.getString("parent_pin", null)
+    fun setPinHash(v: String?) = prefs.edit().apply { if (v == null) remove("parent_pin") else putString("parent_pin", v) }.apply()
 
     fun setActiveProfileId(id: String) = prefs.edit().putString(KEY_ACTIVE, id).apply()
 
@@ -112,6 +120,8 @@ class Store(context: Context) {
 
     fun setBlockedApps(packages: Set<String>) = prefs.edit().putStringSet(KEY_BLOCKED, packages).apply()
 
+    fun screenMargin(): Int = prefs.getInt("screen_margin", 48)
+    fun setScreenMargin(v: Int) = prefs.edit().putInt("screen_margin", v).apply()
     fun hiddenTabs(): Set<String> = prefs.getStringSet("hidden_tabs", emptySet()) ?: emptySet()
     fun setHiddenTabs(names: Set<String>) = prefs.edit().putStringSet("hidden_tabs", names).apply()
 

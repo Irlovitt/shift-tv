@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class)
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class)
 
 package com.irlovitt.shift
 
@@ -99,7 +99,7 @@ fun GamesTab(refreshKey: Int) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DialogButton("Rescan USB", Modifier.width(180.dp)) { rescan++ }
             DialogButton("Emulators", Modifier.width(170.dp)) { emulatorsOpen = true }
             DialogButton("Tile size: $tileSize", Modifier.width(220.dp)) {
@@ -175,7 +175,7 @@ private fun SetupCard(
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
         Text(body, color = QuietText)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DialogButton(button, Modifier.width(240.dp), onClick)
             if (secondLabel != null) DialogButton(secondLabel, Modifier.width(200.dp), onSecond)
         }

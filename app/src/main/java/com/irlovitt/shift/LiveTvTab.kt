@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalTvMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.irlovitt.shift
 
@@ -88,7 +88,7 @@ fun LiveTvTab(refreshKey: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
       Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DialogButton("Scan antenna", Modifier.width(160.dp).focusRequesterIf(topButton, true)) { Antenna.scan(context) }
             DialogButton("Change tuner", Modifier.width(150.dp)) { Antenna.scan(context, chooseAgain = true) }
             DialogButton("Refresh", Modifier.width(120.dp)) { FreeTv.clearDead(context); reload++ }

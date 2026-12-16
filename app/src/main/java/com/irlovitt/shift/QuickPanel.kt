@@ -55,6 +55,8 @@ fun QuickPanel(state: ShiftState) {
     val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
     var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    editing?.let { id -> ProfileEditor(state, id) { editing = null } }
     var closingApps by remember { mutableStateOf(false) }
     var confirmUninstall by remember { mutableStateOf(false) }
     BackHandler { state.panelOpen = false }
@@ -85,7 +87,7 @@ fun QuickPanel(state: ShiftState) {
                         Surface(
                             border = focusRing(shape = CircleShape),
                             glow = focusGlow(),
-                            onClick = { state.switchProfile(profile.id) },
+                            onClick = { if (state.activeProfile.kids && !profile.kids) state.guarded("Enter the PIN to leave this kids profile") { state.requestSwitch(profile.id) } else state.requestSwitch(profile.id) },
                             shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
                             modifier = if (isActive) Modifier.focusRequester(first) else Modifier,
@@ -101,9 +103,9 @@ fun QuickPanel(state: ShiftState) {
                     }
                 }
             }
-            DialogButton("Add profile") { adding = true }
+            DialogButton("Edit ${state.activeProfile.name}: name, picture, PIN lock") { state.guarded("Enter the PIN to edit profiles") { editing = state.activeProfileId } }
+            DialogButton("Add profile") { state.guarded("Enter the PIN to add a profile") { adding = true } }
             if (state.profiles.size > 1) {
-                DialogButton("Remove ${state.activeProfile.name}") { state.removeActiveProfile() }
                 DialogButton("\"Who's watching?\" on wake: ${if (state.pickerOnWake) "On" else "Off"}") {
                     state.updatePickerOnWake(!state.pickerOnWake)
                 }
@@ -123,8 +125,10 @@ fun QuickPanel(state: ShiftState) {
 
             SectionLabel("Home screen")
             DialogButton("Edit Home screen") {
-                state.panelOpen = false
-                state.editorOpen = true
+                state.guarded("Enter the PIN to edit the home screen") {
+                    state.panelOpen = false
+                    state.editorOpen = true
+                }
             }
 
             SectionLabel("Controllers and remotes")
@@ -135,20 +139,24 @@ fun QuickPanel(state: ShiftState) {
 
             SectionLabel("Network")
             DialogButton("Network and app data use") {
-                state.panelOpen = false
-                state.networkOpen = true
+                state.guarded("Enter the PIN to open network settings") {
+                    state.panelOpen = false
+                    state.networkOpen = true
+                }
             }
 
             SectionLabel("Advanced")
             DialogButton("Advanced settings: about, customization, data, permissions, testing") {
-                state.panelOpen = false
-                state.advancedOpen = true
+                state.guarded("Enter the PIN to open Advanced settings") {
+                    state.panelOpen = false
+                    state.advancedOpen = true
+                }
             }
 
             SectionLabel("System")
             val snapshot by rememberSystemSnapshot()
             SystemStatsSection(snapshot)
-            DialogButton("Close apps") { closingApps = true }
+            DialogButton("Close apps") { state.guarded("Enter the PIN to close apps") { closingApps = true } }
             DialogButton("Stats on screen: ${if (state.statsOverlay) "On" else "Off"}") {
                 state.updateStatsOverlay(!state.statsOverlay)
             }
