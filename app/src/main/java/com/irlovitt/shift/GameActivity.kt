@@ -65,6 +65,7 @@ class GameActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NowPlaying.pauseForVideo()
+        applicationContext.let { app -> Thread { runCatching { EmulatorSettings.freeMemory(app) } }.start() }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val path = intent.getStringExtra(EXTRA_PATH)
         val console = intent.getStringExtra(EXTRA_CONSOLE)?.let { runCatching { Console.valueOf(it) }.getOrNull() }

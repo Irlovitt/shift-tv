@@ -37,6 +37,16 @@ object EmulatorSettings {
     fun set(c: Context, console: Console, key: String, value: String?) =
         prefs(c).edit().apply { if (value == null) remove("${console.name}|$key") else putString("${console.name}|$key", value) }.apply()
 
+    /** Other emulator apps that may still be running and holding memory a game needs. */
+    private val heavyApps = listOf("com.virtualapplications.play", "com.retroarch", "com.retroarch.aarch64", "com.retroarch.ra32")
+
+    /** Frees memory before a built-in game starts by closing other emulator apps (needs one-press setup). Call off the main thread. */
+    fun freeMemory(c: Context) {
+        if (!SelfSetup.isSetUp(c)) return
+        val running = heavyApps.filter { runCatching { c.packageManager.getPackageInfo(it, 0) }.isSuccess }
+        if (running.isNotEmpty()) SelfSetup.shell(c, *running.map { "am force-stop $it" }.toTypedArray())
+    }
+
     /** Shift's defaults with the viewer's changes on top. */
     fun variables(c: Context, console: Console): Map<String, String> {
         val base = Cores.variables(console).toMutableMap()

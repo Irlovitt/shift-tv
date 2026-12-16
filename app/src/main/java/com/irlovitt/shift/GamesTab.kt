@@ -309,6 +309,7 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
                     Text(o.help, color = QuietText, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("Changes apply the next time a game starts.", color = QuietText, style = MaterialTheme.typography.labelSmall)
+                DialogButton("Reset to Shift's settings") { opts.forEach { EmulatorSettings.set(context, console, it.key, null) }; reload++ }
             }
             DialogButton("Done") { addingFor = null }
         }
