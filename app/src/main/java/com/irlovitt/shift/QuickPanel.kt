@@ -180,11 +180,13 @@ fun QuickPanel(state: ShiftState) {
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (progress != null || checking) {
-                // While it works, the button becomes a grayed-out progress bar.
-                UpdateProgressBar(if (checking) null else progress)
-            } else {
-                DialogButton(if (update != null) "Update now" else "Check for updates") {
+            // One button throughout, so the highlight never jumps away: while it works it grays out
+            // and fills like a progress bar.
+            UpdateButton(
+                label = if (update != null) "Update now" else "Check for updates",
+                busy = progress != null || checking,
+                percent = if (checking) null else progress,
+            ) {
                     updateFailed = false
                     scope.launch {
                         checking = update == null
@@ -199,7 +201,6 @@ fun QuickPanel(state: ShiftState) {
                             else if (!SelfSetup.isSetUp(context)) { kotlinx.coroutines.delay(15_000); state.updateProgress = null }
                         }
                     }
-                }
             }
             if (updateFailed) Text("The update didn't download. Check the internet connection and try again.", color = Accent, style = MaterialTheme.typography.bodySmall)
 
@@ -219,8 +220,6 @@ fun QuickPanel(state: ShiftState) {
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    // When the update bar turns back into a button, keep the highlight inside the panel.
-    LaunchedEffect(state.updateProgress == null) { if (state.updateProgress == null) runCatching { first.requestFocus() } }
 
     if (closingApps) {
         CloseAppsDialog(onDismiss = { closingApps = false })
@@ -267,33 +266,36 @@ private fun adjustVolume(context: Context, direction: Int) {
     audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
 }
 
-/** A grayed-out bar that fills as the update downloads; holds the highlight so it doesn't jump away. */
+/** The update button: normal when idle; grayed out and filling like a progress bar while it works. */
 @Composable
-private fun UpdateProgressBar(percent: Int?) {
-    val focus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf(false) }
+private fun UpdateButton(label: String, busy: Boolean, percent: Int?, onClick: () -> Unit) {
     val fraction = ((percent ?: 0).coerceIn(0, 100)) / 100f
-    Box(
-        contentAlignment = Alignment.CenterStart,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .focusRequester(focus)
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .background(Color(0xFF3A434E), androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-            .then(if (focused) Modifier.border(2.dp, Color(0x88FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) else Modifier),
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+    Surface(
+        onClick = { if (!busy) onClick() },
+        border = focusRing(shape),
+        glow = if (busy) androidx.tv.material3.ClickableSurfaceDefaults.glow() else focusGlow(),
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (busy) Color(0xFF3A434E) else Color(0x33FFFFFF),
+            focusedContainerColor = if (busy) Color(0xFF3A434E) else Color.White,
+            contentColor = if (busy) Color(0xFFB8C0CA) else Color.White,
+            focusedContentColor = if (busy) Color(0xFFB8C0CA) else Color(0xFF101418),
+        ),
+        modifier = Modifier.fillMaxWidth().height(44.dp),
     ) {
-        Box(Modifier.fillMaxWidth(fraction).height(44.dp).background(Accent.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)))
-        Text(
-            when {
-                percent == null -> "Checking for updates\u2026"
-                percent >= 100 -> "Installing\u2026"
-                else -> "Downloading\u2026 $percent%"
-            },
-            color = Color(0xFFB8C0CA),
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
+        Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.fillMaxSize()) {
+            if (busy) Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Accent.copy(alpha = 0.55f), shape))
+            Text(
+                when {
+                    !busy -> label
+                    percent == null -> "Checking for updates\u2026"
+                    percent >= 100 -> "Installing\u2026"
+                    else -> "Downloading\u2026 $percent%"
+                },
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
