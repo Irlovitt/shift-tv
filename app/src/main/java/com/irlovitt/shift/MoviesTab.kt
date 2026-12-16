@@ -64,10 +64,11 @@ fun MoviesTab(refreshKey: Int) {
         item(key = "top") {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 DialogButton("Set up Movies", Modifier.width(190.dp)) { prefs.edit().putBoolean("movies_setup_done", false).apply(); setupDone = false }
-                Text("Movies from Plex, USB, this TV and your network shares. Jellyfin and Emby are coming next.", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                Text("Movies from Plex, Jellyfin, Emby, USB, this TV and your network shares.", color = QuietText, style = MaterialTheme.typography.labelMedium)
             }
         }
         if (Plex.isConnected(context)) item(key = "plex") { PlexRows("movie", refreshKey + version) }
+        listOf(Servers.jellyfin, Servers.emby).filter { it.isConnected(context) }.forEach { s -> item(key = s.id) { PlexRows("movie", refreshKey + version, s) } }
         if (prefs.getBoolean("movies_local", true)) item(key = "local") { MovieRow("On USB and this TV", refreshKey, onOpen = { details = it }) { Movies.local(context) } }
         shares.forEach { sh -> item(key = "sh_${sh.host}_${sh.share}_${sh.path}") { MovieRow("${sh.name} (network)", refreshKey, onOpen = { details = it }) { Movies.fromShare(context, sh) } } }
         item(key = "empty") {
@@ -193,7 +194,7 @@ private fun MoviesSetup(onDone: () -> Unit) {
         if (Plex.isConnected(context)) {
             DialogButton("Plex: connected to ${Plex.serverName(context)} \u2014 disconnect") { Plex.disconnect(context); version++ }
         } else DialogButton("Plex: connect") { plexConnect = true }
-        listOf("Jellyfin", "Emby").forEach { name -> DialogButton("$name: connect") { note = name } }
+        OtherServerButtons(music = false) { version++ }
         DialogButton("Done  →") { onDone() }
     }
     if (adding) AddShareFlow { adding = false; version++ }

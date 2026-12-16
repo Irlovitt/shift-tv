@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,6 +47,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Sign in to Plex with a code shown on the TV, then pick a server. */
@@ -112,28 +114,28 @@ fun PlexConnectDialog(onDone: (Boolean) -> Unit) {
  * On deck, then Recently added and everything, for each matching library.
  */
 @Composable
-fun PlexRows(kind: String, refreshKey: Int) {
+fun PlexRows(kind: String, refreshKey: Int, server: MediaServer = Plex) {
     val context = LocalContext.current
     var open by remember { mutableStateOf<PlexItem?>(null) }
-    val data by produceState<Pair<List<PlexItem>, List<Pair<PlexSection, Pair<List<PlexItem>, List<PlexItem>>>>>?>(null, kind, refreshKey) {
+    val data by produceState<Pair<List<PlexItem>, List<Pair<PlexSection, Pair<List<PlexItem>, List<PlexItem>>>>>?>(null, kind, refreshKey, server.id) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val sections = Plex.sections(context).filter { it.type == kind }
-                val deck = if (kind == "artist") emptyList() else Plex.onDeck(context).filter { (kind == "movie" && it.type == "movie") || (kind == "show" && it.type == "episode") }
-                deck to sections.map { s -> s to (Plex.recentlyAdded(context, s.key) to Plex.all(context, s.key)) }
+                val sections = server.sections(context).filter { it.type == kind }
+                val deck = if (kind == "artist") emptyList() else server.onDeck(context).filter { (kind == "movie" && it.type == "movie") || (kind == "show" && it.type == "episode") }
+                deck to sections.map { s -> s to (server.recentlyAdded(context, s.key) to server.all(context, s.key)) }
             }.getOrNull()
         }
     }
     val d = data
-    if (d == null) { Text("Loading from ${Plex.serverName(context) ?: "Plex"}…", color = QuietText); return }
+    if (d == null) { Text("Loading from ${server.serverName(context) ?: server.label}…", color = QuietText); return }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (d.first.isNotEmpty()) PlexRow("Continue watching on Plex", d.first) { open = it }
+        if (d.first.isNotEmpty()) PlexRow("Continue watching on ${server.label}", d.first) { open = it }
         d.second.forEach { (section, lists) ->
             val (recent, all) = lists
             if (recent.isNotEmpty()) PlexRow("Recently added · ${section.title}", recent) { open = it }
             if (all.isNotEmpty()) PlexRow("${section.title} · ${all.size}", all) { open = it }
         }
-        if (d.first.isEmpty() && d.second.isEmpty()) Text("No ${if (kind == "show") "TV" else if (kind == "artist") "music" else "movie"} libraries on ${Plex.serverName(context)}.", color = QuietText)
+        if (d.first.isEmpty() && d.second.isEmpty()) Text("No ${if (kind == "show") "TV" else if (kind == "artist") "music" else "movie"} libraries on ${server.serverName(context)}.", color = QuietText)
     }
     open?.let { item -> PlexOpen(item) { open = null } }
 }
@@ -142,10 +144,13 @@ fun PlexRows(kind: String, refreshKey: Int) {
 @Composable
 fun PlexHomeRow(refreshKey: Int) {
     val context = LocalContext.current
-    if (!Plex.isConnected(context)) return
+    val servers = Servers.connected(context)
+    if (servers.isEmpty()) return
     var open by remember { mutableStateOf<PlexItem?>(null) }
-    val deck by produceState(emptyList<PlexItem>(), refreshKey) { value = withContext(Dispatchers.IO) { runCatching { Plex.onDeck(context) }.getOrDefault(emptyList()) } }
-    if (deck.isNotEmpty()) PlexRow("Continue watching on Plex", deck) { open = it }
+    val decks by produceState(emptyList<Pair<MediaServer, List<PlexItem>>>(), refreshKey) {
+        value = withContext(Dispatchers.IO) { servers.map { s -> s to runCatching { s.onDeck(context) }.getOrDefault(emptyList()) } }
+    }
+    decks.forEach { (s, deck) -> if (deck.isNotEmpty()) PlexRow("Continue watching on ${s.label}", deck) { open = it } }
     open?.let { item -> PlexOpen(item) { open = null } }
 }
 
@@ -167,7 +172,7 @@ private fun PlexTile(item: PlexItem, onClick: () -> Unit) {
     val w: Dp = if (square) 150.dp else 130.dp
     val h: Dp = if (square) 150.dp else 195.dp
     val poster by produceState<ImageBitmap?>(null, item.ratingKey) {
-        value = withContext(Dispatchers.IO) { Plex.image(context, item.thumb, if (square) 300 else 260, if (square) 300 else 390)?.let { FreeTv.logo(context, it) } }
+        value = withContext(Dispatchers.IO) { Servers.of(item.server).image(context, item.thumb, if (square) 300 else 260, if (square) 300 else 390)?.let { FreeTv.logo(context, it) } }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(w)) {
         Surface(
@@ -204,8 +209,9 @@ fun PlexOpen(item: PlexItem, onClose: () -> Unit) {
         "album" -> {
             val context = LocalContext.current
             LaunchedEffect(item.ratingKey) {
-                val tracks = withContext(Dispatchers.IO) { runCatching { Plex.children(context, item.ratingKey) }.getOrDefault(emptyList()) }
-                val list = tracks.mapNotNull { t -> Plex.directUrl(context, t)?.let { Track(t.title, it, item.title) } }
+                val srv = Servers.of(item.server)
+                val tracks = withContext(Dispatchers.IO) { runCatching { srv.children(context, item.ratingKey) }.getOrDefault(emptyList()) }
+                val list = tracks.mapNotNull { t -> srv.directUrl(context, t)?.let { Track(t.title, it, item.title) } }
                 if (list.isNotEmpty()) MusicPlayerActivity.start(context, list)
                 onClose()
             }
@@ -219,11 +225,11 @@ fun PlexOpen(item: PlexItem, onClose: () -> Unit) {
 private fun PlexBrowse(parent: PlexItem, onClose: () -> Unit) {
     val context = LocalContext.current
     var open by remember { mutableStateOf<PlexItem?>(null) }
-    val kids by produceState<List<PlexItem>?>(null, parent.ratingKey) { value = withContext(Dispatchers.IO) { runCatching { Plex.children(context, parent.ratingKey) }.getOrDefault(emptyList()) } }
+    val kids by produceState<List<PlexItem>?>(null, parent.ratingKey) { value = withContext(Dispatchers.IO) { runCatching { Servers.of(parent.server).children(context, parent.ratingKey) }.getOrDefault(emptyList()) } }
     // A show with seasons: load each season's episodes as a row.
     val seasons by produceState<List<Pair<PlexItem, List<PlexItem>>>?>(null, kids) {
         val k = kids ?: return@produceState
-        value = if (parent.type == "show") withContext(Dispatchers.IO) { k.filter { it.type == "season" }.map { it to runCatching { Plex.children(context, it.ratingKey) }.getOrDefault(emptyList()) } } else emptyList()
+        value = if (parent.type == "show") withContext(Dispatchers.IO) { k.filter { it.type == "season" }.map { it to runCatching { Servers.of(parent.server).children(context, it.ratingKey) }.getOrDefault(emptyList()) } } else emptyList()
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         LazyColumn(
@@ -258,7 +264,7 @@ private fun PlexBrowse(parent: PlexItem, onClose: () -> Unit) {
 private fun PlexDetails(item: PlexItem, onClose: () -> Unit) {
     val context = LocalContext.current
     val poster by produceState<ImageBitmap?>(null, item.ratingKey) {
-        value = withContext(Dispatchers.IO) { Plex.image(context, item.thumb, 400, 600)?.let { FreeTv.logo(context, it) } }
+        value = withContext(Dispatchers.IO) { Servers.of(item.server).image(context, item.thumb, 400, 600)?.let { FreeTv.logo(context, it) } }
     }
     val play = remember { FocusRequester() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -284,7 +290,7 @@ private fun PlexDetails(item: PlexItem, onClose: () -> Unit) {
                     DialogButton("Back", Modifier.width(140.dp)) { onClose() }
                 }
                 Text(item.summary ?: "", color = Color.White, maxLines = 14, overflow = TextOverflow.Ellipsis)
-                Text("From ${Plex.serverName(context) ?: "Plex"}", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                Text("From ${Servers.of(item.server).let { it.serverName(context) ?: it.label }}", color = QuietText, style = MaterialTheme.typography.labelMedium)
             }
         }
         LaunchedEffect(Unit) { runCatching { play.requestFocus() } }
@@ -315,6 +321,125 @@ fun ShowsTab(refreshKey: Int) {
         } else {
             item(key = "plex$version") { PlexRows("show", refreshKey + version) }
         }
+        listOf(Servers.jellyfin, Servers.emby).filter { it.isConnected(context) }.forEach { s ->
+            item(key = "${s.id}$version") { PlexRows("show", refreshKey + version, s) }
+        }
     }
     if (connecting) PlexConnectDialog { connecting = false; version++ }
+}
+
+/**
+ * Connect Jellyfin or Emby: finds servers on the home network (or takes a typed address), then signs
+ * in with Quick Connect (Jellyfin, no password typed on the TV) or a username and password.
+ */
+@Composable
+fun JellyfinConnectDialog(server: Jellyfin, onDone: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    var found by remember { mutableStateOf<List<Jellyfin.Found>?>(null) }
+    var base by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var code by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var typing by remember { mutableStateOf<String?>(null) } // "address", "user", "pass"
+    var username by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(Unit) { found = withContext(Dispatchers.IO) { server.discover() } }
+    fun pick(address: String) {
+        working = true; message = null
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { server.check(context, address) }
+            working = false
+            if (ok == null) message = "Couldn't reach a ${server.label} server at $address." else base = ok
+        }
+    }
+    // Quick Connect: show a code, wait for it to be approved in Jellyfin.
+    LaunchedEffect(base) {
+        val b = base ?: return@LaunchedEffect
+        if (server.id != "jellyfin") return@LaunchedEffect
+        val qc = withContext(Dispatchers.IO) { runCatching { server.quickConnectStart(context, b.first) }.getOrNull() } ?: return@LaunchedEffect
+        code = qc.second
+        repeat(300) {
+            kotlinx.coroutines.delay(2_000)
+            if (withContext(Dispatchers.IO) { runCatching { server.quickConnectCheck(context, b.first, b.second, qc.first) }.getOrDefault(false) }) { onDone(true); return@LaunchedEffect }
+        }
+    }
+    ShiftDialog(title = "Connect ${server.label}", onDismiss = { onDone(server.isConnected(context)) }, width = 620.dp) { focus ->
+        val b = base
+        if (b == null) {
+            Text(if (found == null) "Looking for ${server.label} on your network\u2026" else if (found!!.isEmpty()) "No ${server.label} server answered on your network. Type its address instead." else "Servers on your network:", color = QuietText)
+            found.orEmpty().forEachIndexed { i, f -> DialogButton("${f.name}  (${f.address})", Modifier.focusRequesterIf(focus, i == 0)) { pick(f.address) } }
+            DialogButton("Type an address", Modifier.focusRequesterIf(focus, found?.isEmpty() == true)) { typing = "address" }
+            if (working) Text("Checking\u2026", color = QuietText)
+        } else {
+            Text("Connected to ${b.second}.", color = Color.White)
+            code?.let {
+                Text("In ${server.label} on your phone or computer, open your profile \u2192 Quick Connect and enter:", color = QuietText)
+                Text(it, style = MaterialTheme.typography.displayMedium, color = Accent)
+                Text("This screen continues by itself. Or:", color = QuietText)
+            }
+            DialogButton("Sign in with username and password", Modifier.focusRequesterIf(focus, true)) { typing = "user" }
+        }
+        message?.let { Text(it, color = Accent) }
+        DialogButton("Cancel") { onDone(server.isConnected(context)) }
+    }
+    when (typing) {
+        "address" -> NameDialog("${server.label} address (like 192.168.1.20:8096)", "", onDone = { t -> typing = null; if (t.isNotBlank()) pick(t) }, onDismiss = { typing = null }, maxLength = 200)
+        "user" -> NameDialog("Username", username, onDone = { t -> username = t.trim(); typing = "pass" }, onDismiss = { typing = null }, maxLength = 100)
+        "pass" -> NameDialog("Password", "", onDone = { pw ->
+            typing = null
+            val b = base ?: return@NameDialog
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { server.signIn(context, b.first, b.second, username, pw) }
+                if (ok) onDone(true) else message = "That username and password didn't work."
+            }
+        }, onDismiss = { typing = null }, maxLength = 200, secret = true)
+    }
+}
+
+/** Connect buttons for Jellyfin, Emby (and Navidrome/Subsonic for music), with disconnect once connected. */
+@Composable
+fun OtherServerButtons(music: Boolean, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var connecting by remember { mutableStateOf<MediaServer?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    val list = listOf<MediaServer>(Servers.jellyfin, Servers.emby) + if (music) listOf(Subsonic) else emptyList()
+    key(tick) {
+        list.forEach { s ->
+            val name = if (s == Subsonic) "Navidrome / Subsonic" else s.label
+            if (s.isConnected(context)) DialogButton("$name: connected to ${s.serverName(context)} \u2014 disconnect") { s.disconnect(context); tick++; onChanged() }
+            else DialogButton("$name: connect") { connecting = s }
+        }
+    }
+    when (val s = connecting) {
+        is Jellyfin -> JellyfinConnectDialog(s) { connecting = null; tick++; onChanged() }
+        Subsonic -> SubsonicConnectDialog { connecting = null; tick++; onChanged() }
+        else -> {}
+    }
+}
+
+@Composable
+private fun SubsonicConnectDialog(onDone: () -> Unit) {
+    val context = LocalContext.current
+    var step by remember { mutableStateOf("address") }
+    var address by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    when (step) {
+        "address" -> NameDialog("Navidrome / Subsonic address (like 192.168.1.20:4533)", address, onDone = { address = it.trim(); step = "user" }, onDismiss = onDone, maxLength = 200)
+        "user" -> NameDialog("Username", user, onDone = { user = it.trim(); step = "pass" }, onDismiss = onDone, maxLength = 100)
+        "pass" -> NameDialog("Password", "", onDone = { pw ->
+            step = "working"
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { Subsonic.signIn(context, address, user, pw) }
+                if (ok) onDone() else { message = "Couldn't sign in to $address with that username and password."; step = "error" }
+            }
+        }, onDismiss = onDone, maxLength = 200, secret = true)
+        "working" -> ShiftDialog("Navidrome / Subsonic", onDismiss = onDone) { Text("Signing in\u2026", color = QuietText) }
+        else -> ShiftDialog("Navidrome / Subsonic", onDismiss = onDone) { f ->
+            Text(message.orEmpty(), color = Accent)
+            DialogButton("Try again", Modifier.focusRequesterIf(f, true)) { step = "address" }
+            DialogButton("Cancel") { onDone() }
+        }
+    }
 }

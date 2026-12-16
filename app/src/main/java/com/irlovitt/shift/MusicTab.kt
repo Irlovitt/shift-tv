@@ -68,6 +68,7 @@ fun MusicTab(refreshKey: Int) {
             }
         }
         if (Plex.isConnected(context)) item(key = "plex") { PlexRows("artist", refreshKey + version) }
+        listOf(Servers.jellyfin, Servers.emby, Subsonic).filter { it.isConnected(context) }.forEach { s -> item(key = s.id) { PlexRows("artist", refreshKey + version, s) } }
         if (favorites.isNotEmpty()) item(key = "fav") { StationRow("Your favorite stations", favorites) }
         if (prefs.getBoolean("music_local", true)) item(key = "local") {
             AlbumRow("Music on USB and this TV") { MusicFiles.local(context) }
@@ -162,9 +163,7 @@ private fun MusicSetup(onDone: () -> Unit) {
         if (Plex.isConnected(context)) {
             DialogButton("Plex: connected to ${Plex.serverName(context)} \u2014 disconnect") { Plex.disconnect(context); version++ }
         } else DialogButton("Plex: connect") { plexConnect = true }
-        listOf("Jellyfin", "Emby", "Navidrome / Subsonic").forEach { name ->
-            DialogButton("$name: connect") { serverNote = name }
-        }
+        OtherServerButtons(music = true) { version++ }
         DialogButton("Done  \u2192") { onDone() }
     }
 

@@ -22,6 +22,7 @@ class VideoPlayerActivity : ComponentActivity() {
     private lateinit var uri: String
     // Plex: the item's key, and the server-converted stream to fall back to if the file won't play directly.
     private var plexKey: String? = null
+    private val server: MediaServer get() = Servers.of(intent.getStringExtra(EXTRA_SERVER))
     private var fallback: String? = null
     private var triedFallback = false
     private val progress = android.os.Handler(android.os.Looper.getMainLooper())
@@ -30,7 +31,7 @@ class VideoPlayerActivity : ComponentActivity() {
             val key = plexKey ?: return
             val pos = player.currentPosition; val dur = player.duration.coerceAtLeast(0)
             val state = if (player.isPlaying) "playing" else "paused"
-            Thread { runCatching { Plex.reportProgress(this@VideoPlayerActivity, key, pos, dur, state) } }.start()
+            val srv = server; Thread { runCatching { srv.reportProgress(this@VideoPlayerActivity, key, pos, dur, state) } }.start()
             progress.postDelayed(this, 10_000)
         }
     }
@@ -88,10 +89,11 @@ class VideoPlayerActivity : ComponentActivity() {
     private fun addSubtitlesLater() {
         val app = applicationContext
         val key = plexKey
+        val srv = server
         Thread {
             val subs = runCatching {
-                if (key != null) Plex.metadata(app, key)?.subtitles.orEmpty().mapNotNull { (k, lang, codec) ->
-                    Plex.subtitleUrl(app, k)?.let { url ->
+                if (key != null) srv.metadata(app, key)?.subtitles.orEmpty().mapNotNull { (k, lang, codec) ->
+                    srv.subtitleUrl(app, k)?.let { url ->
                         MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(url)).setMimeType(Tracks.mime(codec)).setLanguage(lang).build()
                     }
                 } else Tracks.sideFiles(app, uri)
@@ -128,7 +130,8 @@ class VideoPlayerActivity : ComponentActivity() {
             progress.removeCallbacks(report)
             plexKey?.let { key ->
                 val app = applicationContext
-                Thread { runCatching { Plex.reportProgress(app, key, pos, dur, "stopped"); if (done) Plex.markWatched(app, key) } }.start()
+                val srv = server
+                Thread { runCatching { srv.reportProgress(app, key, pos, dur, "stopped"); if (done) srv.markWatched(app, key) } }.start()
             }
             Movies.saveResume(this, uri, if (done) 0 else pos)
             if (done) Shows.setWatched(this, uri, true)
@@ -149,18 +152,21 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_PLEX_KEY = "plex_key"
         private const val EXTRA_FALLBACK = "fallback"
         private const val EXTRA_OFFSET = "offset"
+        private const val EXTRA_SERVER = "server"
 
         /** Plays a Plex item: the file directly, with the server's conversion as backup; resumes where Plex says. */
         fun startPlex(context: Context, item: PlexItem, fromStart: Boolean = false) {
-            val direct = Plex.directUrl(context, item) ?: Plex.transcodeUrl(context, item) ?: return
+            val srv = Servers.of(item.server)
+            val direct = srv.directUrl(context, item) ?: srv.transcodeUrl(context, item) ?: return
             context.startActivity(
                 Intent(context, VideoPlayerActivity::class.java)
                     .putExtra(EXTRA_URI, direct)
                     .putExtra(EXTRA_FROM_START, fromStart)
                     .putExtra(EXTRA_TITLE, if (item.type == "episode") "${item.grandparentTitle}: ${item.title}" else item.title)
-                    .putExtra(EXTRA_ART, Plex.image(context, item.thumb, 300, 450))
+                    .putExtra(EXTRA_ART, srv.image(context, item.thumb, 300, 450))
+                    .putExtra(EXTRA_SERVER, srv.id)
                     .putExtra(EXTRA_PLEX_KEY, item.ratingKey)
-                    .putExtra(EXTRA_FALLBACK, Plex.transcodeUrl(context, item))
+                    .putExtra(EXTRA_FALLBACK, srv.transcodeUrl(context, item))
                     .putExtra(EXTRA_OFFSET, item.viewOffsetMs)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )

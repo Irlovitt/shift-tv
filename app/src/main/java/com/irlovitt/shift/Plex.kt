@@ -27,6 +27,8 @@ data class PlexItem(
     val index: Int?,
     /** Subtitle files Plex keeps beside the video: (address, language, format). */
     val subtitles: List<Triple<String, String, String>> = emptyList(),
+    /** Which server it came from: "plex", "jellyfin" or "emby". */
+    val server: String = "plex",
 )
 
 /** A Plex library section (Movies, TV Shows, Music). */
@@ -36,7 +38,9 @@ data class PlexSection(val key: String, val title: String, val type: String)
  * Plex inside Shift: sign in with a code at plex.tv/link, pick a server, then browse and play.
  * The token stays in Shift's private settings on the TV.
  */
-object Plex {
+object Plex : MediaServer {
+    override val id = "plex"
+    override val label = "Plex"
     private const val PRODUCT = "Shift"
 
     private fun prefs(c: Context) = c.getSharedPreferences("shift_plex", Context.MODE_PRIVATE)
@@ -51,11 +55,11 @@ object Plex {
         Secrets.decrypt(prefs(c).getString("server_token", null))).also { cache = it }
     fun token(c: Context) = tokens(c).first
     fun server(c: Context) = prefs(c).getString("server_uri", null)
-    fun serverName(c: Context) = prefs(c).getString("server_name", null)
+    override fun serverName(c: Context) = prefs(c).getString("server_name", null)
     private fun serverToken(c: Context) = tokens(c).second ?: token(c)
-    fun isConnected(c: Context) = server(c) != null && serverToken(c) != null
+    override fun isConnected(c: Context) = server(c) != null && serverToken(c) != null
 
-    fun disconnect(c: Context) = prefs(c).edit().remove("token").remove("server_uri").remove("server_name").remove("server_token").apply().also { cache = null }
+    override fun disconnect(c: Context) = prefs(c).edit().remove("token").remove("server_uri").remove("server_name").remove("server_token").apply().also { cache = null }
 
     private fun headers(c: Context, conn: HttpURLConnection, tok: String?) {
         conn.setRequestProperty("Accept", "application/json")
@@ -124,7 +128,7 @@ object Plex {
         return runCatching { JSONObject(body).getJSONObject("MediaContainer") }.getOrNull()
     }
 
-    fun sections(c: Context): List<PlexSection> {
+    override fun sections(c: Context): List<PlexSection> {
         val mc = get(c, "/library/sections") ?: return emptyList()
         val arr = mc.optJSONArray("Directory") ?: return emptyList()
         return (0 until arr.length()).map { arr.getJSONObject(it) }.map { PlexSection(it.getString("key"), it.optString("title"), it.optString("type")) }
@@ -166,31 +170,31 @@ object Plex {
         }
     }
 
-    fun onDeck(c: Context) = items(get(c, "/library/onDeck"))
-    fun recentlyAdded(c: Context, sectionKey: String) = items(get(c, "/library/sections/$sectionKey/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=30"))
-    fun all(c: Context, sectionKey: String) = items(get(c, "/library/sections/$sectionKey/all"))
-    fun children(c: Context, ratingKey: String) = items(get(c, "/library/metadata/$ratingKey/children"))
-    fun metadata(c: Context, ratingKey: String) = items(get(c, "/library/metadata/$ratingKey")).firstOrNull()
+    override fun onDeck(c: Context) = items(get(c, "/library/onDeck"))
+    override fun recentlyAdded(c: Context, sectionKey: String) = items(get(c, "/library/sections/$sectionKey/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=30"))
+    override fun all(c: Context, sectionKey: String) = items(get(c, "/library/sections/$sectionKey/all"))
+    override fun children(c: Context, ratingKey: String) = items(get(c, "/library/metadata/$ratingKey/children"))
+    override fun metadata(c: Context, ratingKey: String) = items(get(c, "/library/metadata/$ratingKey")).firstOrNull()
 
     /** A small poster through the server's image resizer, so it loads fast. */
-    fun image(c: Context, path: String?, w: Int = 300, h: Int = 450): String? {
+    override fun image(c: Context, path: String?, w: Int, h: Int): String? {
         val base = server(c) ?: return null
         val p = path ?: return null
         return "$base/photo/:/transcode?width=$w&height=$h&minSize=1&upscale=1&url=${URLEncoder.encode(p, "UTF-8")}&X-Plex-Token=${serverToken(c)}"
     }
 
     /** A Plex subtitle file's full address. */
-    fun subtitleUrl(c: Context, key: String): String? = server(c)?.let { "$it$key${if ('?' in key) '&' else '?'}X-Plex-Token=${serverToken(c)}" }
+    override fun subtitleUrl(c: Context, key: String): String? = server(c)?.let { "$it$key${if ('?' in key) '&' else '?'}X-Plex-Token=${serverToken(c)}" }
 
     /** The file itself, for direct play. */
-    fun directUrl(c: Context, item: PlexItem): String? {
+    override fun directUrl(c: Context, item: PlexItem): String? {
         val base = server(c) ?: return null
         val key = item.partKey ?: return null
         return "$base$key?X-Plex-Token=${serverToken(c)}"
     }
 
     /** The server converts the video to a stream the TV can play, for files it can't play directly. */
-    fun transcodeUrl(c: Context, item: PlexItem): String? {
+    override fun transcodeUrl(c: Context, item: PlexItem): String? {
         val base = server(c) ?: return null
         val q = listOf(
             "path" to "/library/metadata/${item.ratingKey}", "protocol" to "hls", "mediaIndex" to "0", "partIndex" to "0",
@@ -202,12 +206,12 @@ object Plex {
     }
 
     /** Tells Plex where playback is, so resume points match the Plex apps. Call off the main thread. */
-    fun reportProgress(c: Context, ratingKey: String, positionMs: Long, durationMs: Long, state: String) {
+    override fun reportProgress(c: Context, ratingKey: String, positionMs: Long, durationMs: Long, state: String) {
         val base = server(c) ?: return
         request(c, "$base/:/timeline?ratingKey=$ratingKey&key=%2Flibrary%2Fmetadata%2F$ratingKey&state=$state&time=$positionMs&duration=$durationMs", tok = serverToken(c), timeout = 5_000)
     }
 
-    fun markWatched(c: Context, ratingKey: String) {
+    override fun markWatched(c: Context, ratingKey: String) {
         val base = server(c) ?: return
         request(c, "$base/:/scrobble?identifier=com.plexapp.plugins.library&key=$ratingKey", tok = serverToken(c), timeout = 5_000)
     }

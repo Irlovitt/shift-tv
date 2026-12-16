@@ -64,9 +64,11 @@ object Screensaver {
     /** Pictures to show: Plex artwork if connected, else posters Shift has looked up for your movies. Call off the main thread. */
     fun pictures(c: Context): List<String> {
         val out = mutableListOf<String>()
-        if (Plex.isConnected(c)) runCatching {
-            Plex.sections(c).filter { it.type == "movie" || it.type == "show" }.forEach { s ->
-                Plex.recentlyAdded(c, s.key).forEach { item -> Plex.image(c, item.art ?: item.thumb, 1280, 720)?.let(out::add) }
+        Servers.connected(c).forEach { srv ->
+            runCatching {
+                srv.sections(c).filter { it.type == "movie" || it.type == "show" }.forEach { s ->
+                    srv.recentlyAdded(c, s.key).forEach { item -> srv.image(c, item.art ?: item.thumb, 1280, 720)?.let(out::add) }
+                }
             }
         }
         if (out.isEmpty()) File(c.filesDir, "meta").listFiles()?.forEach { f ->

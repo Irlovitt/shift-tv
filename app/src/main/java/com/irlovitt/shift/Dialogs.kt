@@ -80,7 +80,7 @@ fun DialogButton(label: String, modifier: Modifier = Modifier, onClick: () -> Un
 
 /** Asks for a short name with the TV's on-screen keyboard. */
 @Composable
-fun NameDialog(title: String, initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+fun NameDialog(title: String, initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit, maxLength: Int = 30, secret: Boolean = false) {
     var text by remember { mutableStateOf(initial) }
     ShiftDialog(title = title, onDismiss = onDismiss) { first ->
         Box(
@@ -91,7 +91,8 @@ fun NameDialog(title: String, initial: String, onDone: (String) -> Unit, onDismi
         ) {
             BasicTextField(
                 value = text,
-                onValueChange = { text = it.take(30) },
+                onValueChange = { text = it.take(maxLength) },
+                visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 singleLine = true,
                 textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
                 cursorBrush = SolidColor(Color.White),
