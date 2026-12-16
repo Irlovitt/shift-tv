@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -276,17 +277,19 @@ private fun TopBar(state: ShiftState, selected: Int, onSelect: (Int) -> Unit) {
             Avatar(state.activeProfile, 40.dp)
         }
         Spacer(Modifier.width(16.dp))
-        TabRow(selectedTabIndex = selected, modifier = Modifier.weight(1f)) {
+        // Tabs stay inside their own space, so nothing to their right is ever drawn over.
+        TabRow(selectedTabIndex = selected, modifier = Modifier.weight(1f).clipToBounds()) {
             Section.entries.forEachIndexed { index, section ->
                 Tab(selected = index == selected, onFocus = { onSelect(index) }) {
                     Text(
                         text = section.title,
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
             }
         }
+        Spacer(Modifier.width(12.dp))
         NowPlayingPill()
         Surface(
             onClick = { state.panelOpen = true },
@@ -604,24 +607,30 @@ private fun startSafely(context: Context, intent: Intent) {
     runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-/** Top-bar pill while music plays: what's on; press to open the player. */
+/**
+ * While music plays: a round button beside the gear. Highlighting it widens it to show the
+ * station and song; pressing it opens the player.
+ */
 @Composable
 private fun NowPlayingPill() {
     val context = LocalContext.current
     if (NowPlaying.kind == null) return
+    var focused by remember { mutableStateOf(false) }
+    val width by androidx.compose.animation.core.animateDpAsState(if (focused) 280.dp else 40.dp, label = "pill")
     Surface(
         onClick = { NowPlaying.open(context) },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
         colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF2A2340), focusedContainerColor = Color(0xFF3A2F5C)),
-        modifier = Modifier.padding(end = 12.dp).width(260.dp),
+        modifier = Modifier.padding(end = 12.dp).width(width).height(40.dp).onFocusChanged { focused = it.isFocused },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Text(if (NowPlaying.isPlaying) "\u266B" else "\u23F8", color = Accent, modifier = Modifier.padding(end = 8.dp))
-            Column {
-                Text(NowPlaying.title, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                NowPlaying.subtitle?.let {
-                    Text(it, color = QuietText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            Text(if (NowPlaying.isPlaying) "\u266B" else "\u23F8", color = Accent)
+            if (focused) {
+                Column(Modifier.padding(start = 10.dp)) {
+                    Text(NowPlaying.title, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    NowPlaying.subtitle?.let {
+                        Text(it, color = QuietText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
