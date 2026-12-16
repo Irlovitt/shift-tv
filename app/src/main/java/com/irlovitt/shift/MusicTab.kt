@@ -127,7 +127,6 @@ private fun MusicSetup(onDone: () -> Unit) {
     var addingShare by remember { mutableStateOf(false) }
     var serverNote by remember { mutableStateOf<String?>(null) }
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),

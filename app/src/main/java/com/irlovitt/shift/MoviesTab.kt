@@ -167,7 +167,6 @@ private fun MoviesSetup(onDone: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth().background(PanelColor, RoundedCornerShape(16.dp)).verticalScroll(rememberScrollState()).padding(28.dp),

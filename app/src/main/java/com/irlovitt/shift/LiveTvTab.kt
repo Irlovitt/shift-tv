@@ -324,7 +324,11 @@ private fun LiveTvSetup(onDone: () -> Unit) {
     var settingUp by remember { mutableStateOf(false) }
     var freeOpen by remember { mutableStateOf(false) }
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
-    androidx.compose.runtime.LaunchedEffect(step) { runCatching { first.requestFocus() } }
+    var stepChanged by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(step) {
+        if (stepChanged) runCatching { first.requestFocus() }
+        stepChanged = true
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
