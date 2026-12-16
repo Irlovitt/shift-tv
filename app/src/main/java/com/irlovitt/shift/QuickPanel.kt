@@ -137,10 +137,10 @@ fun QuickPanel(state: ShiftState) {
                 state.networkOpen = true
             }
 
-            SectionLabel("Data and storage")
-            DialogButton("Saved lists, guides and pictures: sizes, clear, refresh") {
+            SectionLabel("Advanced")
+            DialogButton("Advanced settings: tabs, data and storage") {
                 state.panelOpen = false
-                state.dataOpen = true
+                state.advancedOpen = true
             }
 
             SectionLabel("Permissions")

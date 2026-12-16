@@ -74,7 +74,7 @@ val Accent = Color(0xFF4F8CFF)
 private val Background = Color(0xFF101418)
 private val TileColor = Color(0xFF1E252D)
 
-private enum class Section(val title: String) {
+internal enum class Section(val title: String) {
     Home("Home"), Movies("Movies"), Shows("Shows"), Music("Music"), LiveTv("Live TV"), Games("Games"), Apps("Apps")
 }
 
@@ -97,6 +97,9 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
     val hiddenApps = remember(apps, arrangement) { apps.filter { it.packageName in arrangement.hidden } }
 
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    // Tabs the viewer hasn't hidden in Advanced settings; Home is always there.
+    val sections = Section.entries.filter { it == Section.Home || it.name !in state.hiddenTabs }
+    if (selected >= sections.size) selected = 0
     var focused by remember { mutableStateOf<HomeEntry?>(null) }
     var movingId by remember { mutableStateOf<String?>(null) }
     var optionsFor by remember { mutableStateOf<HomeEntry?>(null) }
@@ -108,7 +111,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
     val openFolder = entries.filterIsInstance<FolderEntry>().firstOrNull { it.folder.id == openFolderId }
 
     // As the home screen, Back never leaves Shift: it returns to the Home tab instead.
-    BackHandler(enabled = true) { selected = Section.Home.ordinal }
+    BackHandler(enabled = true) { selected = 0 }
 
     val tileActions = TileActions(
         onClick = { entry ->
@@ -131,11 +134,12 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
             Column(modifier = Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 24.dp)) {
                 TopBar(
                     state = state,
+                    sections = sections,
                     selected = selected,
                     onSelect = { selected = it },
                 )
                 Spacer(Modifier.height(20.dp))
-                when (Section.entries[selected]) {
+                when (sections[selected]) {
                     Section.Home -> HomeSection(state, apps, entries, focused, tileActions)
                     Section.Apps -> AppsSection(entries, hiddenApps.size, tileActions, onShowHidden = { showHidden = true })
                     Section.Movies -> MoviesEmpty("movies")
@@ -169,6 +173,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
             if (state.networkOpen) NetworkScreen(state)
             if (state.controllersOpen) ControllersScreen(state)
             if (state.dataOpen) DataScreen { state.dataOpen = false }
+            if (state.advancedOpen) AdvancedScreen(state)
             state.lastCrash?.let { crash ->
                 ShiftDialog(title = "Shift closed unexpectedly last time", onDismiss = { state.lastCrash = null }, width = 760.dp) { focus ->
                     Text("Sorry about that. If it happens again, a photo of this screen shows what went wrong.", color = QuietText)
@@ -267,7 +272,7 @@ data class TileActions(
 )
 
 @Composable
-private fun TopBar(state: ShiftState, selected: Int, onSelect: (Int) -> Unit) {
+private fun TopBar(state: ShiftState, sections: List<Section>, selected: Int, onSelect: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Surface(
             onClick = { state.showPicker = true },
@@ -279,7 +284,7 @@ private fun TopBar(state: ShiftState, selected: Int, onSelect: (Int) -> Unit) {
         Spacer(Modifier.width(16.dp))
         // Tabs stay inside their own space, so nothing to their right is ever drawn over.
         TabRow(selectedTabIndex = selected, modifier = Modifier.weight(1f).clipToBounds()) {
-            Section.entries.forEachIndexed { index, section ->
+            sections.forEachIndexed { index, section ->
                 Tab(selected = index == selected, onFocus = { onSelect(index) }) {
                     Text(
                         text = section.title,
@@ -635,4 +640,32 @@ private fun NowPlayingPill() {
             }
         }
     }
+}
+
+/** Quick panel → Advanced settings: which tabs show, and Data and storage. */
+@Composable
+private fun AdvancedScreen(state: ShiftState) {
+    BackHandler { state.advancedOpen = false }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    Box(Modifier.fillMaxSize().trapFocus().background(Color(0xF7101418)).padding(horizontal = 64.dp, vertical = 32.dp)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Advanced settings", style = MaterialTheme.typography.displaySmall, color = Color.White, modifier = Modifier.weight(1f))
+                DialogButton("Done", Modifier.width(140.dp).focusRequesterIf(first, true)) { state.advancedOpen = false }
+            }
+            Text("Tabs", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("Hide what you don't use. Hidden tabs keep their settings and come back as they were.", color = QuietText)
+            Section.entries.filter { it != Section.Home }.forEach { sec ->
+                val hidden = sec.name in state.hiddenTabs
+                DialogButton("${sec.title}: ${if (hidden) "Hidden" else "Shown"}") { state.setTabHidden(sec.name, !hidden) }
+            }
+            Text("Data and storage", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+            Text("Saved channel lists, guides, station lists and artwork for Live TV, Music and Games: sizes, clear and refresh, and cache limits.", color = QuietText)
+            DialogButton("Open Data and storage") { state.advancedOpen = false; state.dataOpen = true }
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }

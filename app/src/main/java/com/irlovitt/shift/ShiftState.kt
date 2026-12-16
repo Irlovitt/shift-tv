@@ -32,6 +32,14 @@ class ShiftState(private val store: Store) {
     var networkOpen by mutableStateOf(false)
     var controllersOpen by mutableStateOf(false)
     var dataOpen by mutableStateOf(false)
+    var advancedOpen by mutableStateOf(false)
+    /** Tabs the viewer chose to hide (by name); Home always shows. */
+    var hiddenTabs by mutableStateOf(store.hiddenTabs())
+        private set
+    fun setTabHidden(name: String, hidden: Boolean) {
+        hiddenTabs = if (hidden) hiddenTabs + name else hiddenTabs - name
+        store.setHiddenTabs(hiddenTabs)
+    }
     var lastCrash by mutableStateOf<String?>(null)
 
     /** A newer Shift build found on GitHub, or null when up to date. */

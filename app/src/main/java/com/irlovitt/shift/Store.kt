@@ -112,6 +112,9 @@ class Store(context: Context) {
 
     fun setBlockedApps(packages: Set<String>) = prefs.edit().putStringSet(KEY_BLOCKED, packages).apply()
 
+    fun hiddenTabs(): Set<String> = prefs.getStringSet("hidden_tabs", emptySet()) ?: emptySet()
+    fun setHiddenTabs(names: Set<String>) = prefs.edit().putStringSet("hidden_tabs", names).apply()
+
     fun navSounds(): Boolean = prefs.getBoolean(KEY_NAV_SOUNDS, true)
 
     fun setNavSounds(value: Boolean) = prefs.edit().putBoolean(KEY_NAV_SOUNDS, value).apply()
