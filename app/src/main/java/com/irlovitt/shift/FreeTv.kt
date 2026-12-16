@@ -279,11 +279,12 @@ object FreeTv {
     // At most four pictures download or decode at once, however fast the list scrolls.
     private val gate = java.util.concurrent.Semaphore(4)
 
-    fun logo(context: Context, url: String): ImageBitmap? {
-        memory.get(url)?.let { return it }
+    fun logo(context: Context, url: String, max: Int = 400): ImageBitmap? {
+        val mk = if (max == 400) url else "$max|$url"
+        memory.get(mk)?.let { return it }
         gate.acquire()
         try {
-            memory.get(url)?.let { return it }
+            memory.get(mk)?.let { return it }
             val file = cacheFile(context, "logo_" + url.hashCode() + ".img")
             if (!file.exists()) runCatching {
                 val tmp = java.io.File(file.path + ".part")
@@ -291,7 +292,7 @@ object FreeTv {
                 tmp.renameTo(file)
             }
             if (!file.exists() || file.length() == 0L) return null
-            return decodeSmall(file.path)?.also { memory.put(url, it) }
+            return decodeSmall(file.path, max)?.also { if (max <= 400) memory.put(mk, it) }
         } finally {
             gate.release()
         }
