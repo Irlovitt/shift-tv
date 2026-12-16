@@ -60,7 +60,7 @@ fun NetworkScreen(state: ShiftState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val first = remember { FocusRequester() }
-    BackHandler { state.networkOpen = false }
+    BackHandler { state.networkOpen = false; state.panelOpen = true }
 
     val info by produceState<NetInfo?>(initialValue = null) {
         while (true) {
@@ -137,7 +137,7 @@ fun NetworkScreen(state: ShiftState) {
                         runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     }
                 }
-                DialogButton("Done", Modifier.width(140.dp)) { state.networkOpen = false }
+                DialogButton("Done", Modifier.width(140.dp)) { state.networkOpen = false; state.panelOpen = true }
             }
 
             Card("Connection") { ConnectionDetails(info) }

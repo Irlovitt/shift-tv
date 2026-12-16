@@ -47,7 +47,7 @@ fun ControllersScreen(state: ShiftState) {
     val context = LocalContext.current
     val first = remember { FocusRequester() }
     var scanning by remember { mutableStateOf(false) }
-    BackHandler { if (scanning) { Controllers.stopScan(context); scanning = false } else state.controllersOpen = false }
+    BackHandler { if (scanning) { Controllers.stopScan(context); scanning = false } else state.controllersOpen = false; state.panelOpen = true }
 
     var granted by remember { mutableStateOf(Controllers.hasPermission(context)) }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -84,7 +84,7 @@ fun ControllersScreen(state: ShiftState) {
                     else scanning = true
                 }
                 DialogButton("Fire TV controller settings", Modifier.width(300.dp)) { Controllers.openSystemSettings(context) }
-                DialogButton("Done", Modifier.width(140.dp)) { state.controllersOpen = false }
+                DialogButton("Done", Modifier.width(140.dp)) { state.controllersOpen = false; state.panelOpen = true }
             }
             if (!granted) {
                 Text("Shift needs the Nearby devices permission to list Bluetooth devices. Choose Pair a controller to allow it.", color = QuietText)

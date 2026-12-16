@@ -173,7 +173,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
             }
             if (state.networkOpen) NetworkScreen(state)
             if (state.controllersOpen) ControllersScreen(state)
-            if (state.dataOpen) DataScreen { state.dataOpen = false }
+            if (state.dataOpen) DataScreen { state.dataOpen = false; state.advancedOpen = true }
             if (state.advancedOpen) AdvancedScreen(state)
             state.lastCrash?.let { crash ->
                 ShiftDialog(title = "Shift closed unexpectedly last time", onDismiss = { state.lastCrash = null }, width = 760.dp) { focus ->
@@ -650,7 +650,7 @@ private fun AdvancedScreen(state: ShiftState) {
     // The page shown; Back goes up one level.
     var page by remember { mutableStateOf("menu") }
     BackHandler {
-        page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; "menu" }; else -> "menu" }
+        page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
     }
     val first = remember(page) { androidx.compose.ui.focus.FocusRequester() }
     val title = when (page) {
@@ -667,7 +667,7 @@ private fun AdvancedScreen(state: ShiftState) {
                     Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
                 }
                 DialogButton(if (page == "menu") "Done" else "Back", Modifier.width(140.dp)) {
-                    page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; "menu" }; else -> "menu" }
+                    page = when (page) { "tabs" -> "custom"; "menu" -> { state.advancedOpen = false; state.panelOpen = true; "menu" }; else -> "menu" }
                 }
             }
             when (page) {
