@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "names": {
+    "Plex": "plex.tv",
+    "Jellyfin": "jellyfin.org",
+    "Emby": "emby.media",
+    "Kodi": "kodi.tv",
+    "Netflix": "netflix.com",
+    "YouTube": "youtube.com",
+    "Disney+": "disneyplus.com",
+    "Prime Video": "amazon.com",
+    "Hulu": "hulu.com",
+    "Max": "max.com",
+    "Spotify": "spotify.com",
+    "Steam": "steampowered.com",
+    "Moonlight": "moonlight-stream.org",
+    "RetroArch": "retroarch.com"
+  }
+}
