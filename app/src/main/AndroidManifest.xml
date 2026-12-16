@@ -138,6 +138,17 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <!-- Shift's screensaver. -->
+        <service
+            android:name=".ShiftDream"
+            android:exported="true"
+            android:label="Shift"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
         <!-- Home button takeover: opens Shift when Fire TV's own home comes up. -->
         <service
             android:name=".HomeWatcher"

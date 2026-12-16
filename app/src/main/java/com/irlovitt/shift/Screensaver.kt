@@ -118,7 +118,7 @@ class ShiftDream : DreamService() {
     }
 
     private fun next() {
-        playing.text = NowPlaying.status.takeIf { it.isNotBlank() }?.let { "♫  $it" } ?: ""
+        playing.text = if (NowPlaying.isPlaying) "\u266B  " + listOfNotNull(NowPlaying.title, NowPlaying.subtitle).filter { it.isNotBlank() }.joinToString(" \u00b7 ") else ""
         // Move the clock between corners now and then to protect the screen.
         corner = (corner + 1) % 4
         (info.layoutParams as FrameLayout.LayoutParams).gravity = (if (corner < 2) Gravity.BOTTOM else Gravity.TOP) or (if (corner % 2 == 0) Gravity.START else Gravity.END)
