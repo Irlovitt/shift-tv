@@ -49,16 +49,21 @@ fun LiveTvTab(refreshKey: Int) {
     val context = LocalContext.current
     var reload by remember { mutableIntStateOf(0) }
     var settingUp by remember { mutableStateOf(false) }
+    var freeOpen by remember { mutableStateOf(false) }
     val data by produceState<Pair<List<TvChannel>, Map<Long, List<TvProgram>>>?>(initialValue = null, reload, refreshKey) {
         value = withContext(Dispatchers.IO) {
-            val ch = runCatching { LiveTv.channels(context) }.getOrDefault(emptyList())
-            ch to runCatching { LiveTv.programs(context) }.getOrDefault(emptyMap())
+            val fire = runCatching { LiveTv.channels(context) }.getOrDefault(emptyList())
+            val firePrograms = runCatching { LiveTv.programs(context) }.getOrDefault(emptyMap())
+            val free = runCatching { FreeTv.channels(context) }.getOrDefault(emptyList())
+            val freePrograms = runCatching { FreeTv.programs(context, free) }.getOrDefault(emptyMap())
+            (fire + free.map { it.tv }) to (firePrograms + freePrograms)
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DialogButton("Scan antenna channels", Modifier.width(260.dp)) { Antenna.scan(context) }
             DialogButton("Refresh guide", Modifier.width(200.dp)) { reload++ }
+            DialogButton("Free channels", Modifier.width(200.dp)) { freeOpen = true }
             if (!SelfSetup.isSetUp(context)) DialogButton("Set up with one press", Modifier.width(260.dp)) { settingUp = true }
         }
         val d = data
@@ -72,13 +77,13 @@ fun LiveTvTab(refreshKey: Int) {
                 Text(
                     (if (!SelfSetup.isSetUp(context)) "Fire TV keeps its channel list private. Choose Set up with one press so Shift can read it.\n" else "") +
                         "No antenna channels yet? Connect the antenna, choose Scan antenna channels and wait for the scan to finish, then choose Refresh guide.\n" +
-                        "Streaming apps that add channels to Fire TV's Live TV (Pluto TV, Tubi, Philo and others) appear here too once installed and opened once.",
+                        "Free channels (Pluto TV, Samsung TV Plus) need an internet connection; choose Free channels to turn sources on or add your own playlist.",
                     color = QuietText,
                 )
             }
             else -> {
                 val (channels, programs) = d
-                val bySource = channels.groupBy { it.source }
+                val bySource = channels.groupBy { if (it.group != null) "${it.source}  \u00b7  ${it.group}" else it.source }
                 Text(
                     "${channels.size} channels from Fire TV" + if (programs.isEmpty()) " · no listings yet (they fill in after a scan or once the app updates its guide)" else "",
                     color = QuietText, style = MaterialTheme.typography.labelMedium,
@@ -91,20 +96,29 @@ fun LiveTvTab(refreshKey: Int) {
                                 Text(source, style = MaterialTheme.typography.titleMedium, color = Color.White)
                             }
                         }
-                        items(list, key = { it.id }) { ch -> ChannelRow(ch, programs[ch.id].orEmpty()) { LiveTv.watch(context, ch) } }
+                        items(list, key = { it.id }) { ch ->
+                            ChannelRow(ch, programs[ch.id].orEmpty()) {
+                                if (ch.stream != null) {
+                                    StreamPlayerActivity.lineup = channels.filter { it.source == ch.source && it.stream != null }
+                                    StreamPlayerActivity.guide = programs
+                                }
+                                LiveTv.watch(context, ch)
+                            }
+                        }
                     }
                 }
             }
         }
     }
     if (settingUp) OnePressSetupDialog { settingUp = false; reload++ }
+    if (freeOpen) FreeChannelsDialog { freeOpen = false; reload++ }
 }
 
 @Composable
 private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onClick: () -> Unit) {
     val context = LocalContext.current
     val logo by produceState<ImageBitmap?>(initialValue = null, channel.id) {
-        value = withContext(Dispatchers.IO) { LiveTv.logo(context, channel) }
+        value = withContext(Dispatchers.IO) { channel.logoUrl?.let { FreeTv.logo(context, it) } ?: LiveTv.logo(context, channel) }
     }
     val now = System.currentTimeMillis()
     val current = programs.firstOrNull { it.start <= now && it.end > now }
@@ -141,5 +155,39 @@ private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onClick: (
                 }
             }
         }
+    }
+}
+
+/** Turns free channel sources on and off, and adds or removes the viewer's own playlists. */
+@Composable
+private fun FreeChannelsDialog(onDone: () -> Unit) {
+    val context = LocalContext.current
+    var version by remember { mutableIntStateOf(0) }
+    val on = remember(version) { FreeTv.enabled(context) }
+    val sources = remember(version) { FreeTv.allSources(context) }
+    var adding by remember { mutableStateOf(0) }
+    var newName by remember { mutableStateOf("") }
+    var newM3u by remember { mutableStateOf("") }
+    when (adding) {
+        1 -> { NameDialog("Name for this playlist", "", onDone = { newName = it; adding = 2 }, onDismiss = { adding = 0 }); return }
+        2 -> { NameDialog("Playlist (M3U) address", "https://", onDone = { newM3u = it.trim(); adding = 3 }, onDismiss = { adding = 0 }); return }
+        3 -> {
+            NameDialog("Guide (XMLTV) address, optional", "", onDone = {
+                FreeTv.addCustom(context, newName.ifBlank { "My playlist" }, newM3u, it.trim().ifBlank { null })
+                adding = 0; version++
+            }, onDismiss = { adding = 0 })
+            return
+        }
+    }
+    ShiftDialog(title = "Free channels", onDismiss = onDone, width = 620.dp) { focus ->
+        Text("Free, ad-supported channels that play inside Shift. No app or account needed.", color = QuietText)
+        sources.forEachIndexed { i, src ->
+            DialogButton("${src.name}: ${if (src.id in on) "On" else "Off"}", Modifier.focusRequesterIf(focus, i == 0)) {
+                FreeTv.setEnabled(context, src.id, src.id !in on); version++
+            }
+            if (!src.builtIn) DialogButton("Remove ${src.name}") { FreeTv.removeCustom(context, src.id); version++ }
+        }
+        DialogButton("+  Add a playlist (M3U address)") { adding = 1 }
+        DialogButton("Done") { onDone() }
     }
 }

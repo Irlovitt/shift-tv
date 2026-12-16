@@ -19,6 +19,11 @@ data class TvChannel(
     val packageName: String?,
     val appLink: String?,
     val source: String,
+    /** Category within a free source (News, Movies...). */
+    val group: String? = null,
+    /** For free streaming channels: the stream address Shift plays itself. */
+    val stream: String? = null,
+    val logoUrl: String? = null,
 )
 
 /** One listing in the guide. */
@@ -148,6 +153,10 @@ object LiveTv {
 
     /** Watches a channel: antenna channels play inside Shift; app channels open their app on that channel. */
     fun watch(context: Context, channel: TvChannel) {
+        if (channel.stream != null) {
+            StreamPlayerActivity.start(context, channel)
+            return
+        }
         if (channel.source == "Antenna" || channel.appLink == null) {
             LiveTvActivity.start(context, channel)
             return

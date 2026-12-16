@@ -74,6 +74,9 @@ dependencies {
     implementation("com.github.Swordfish90:LibretroDroid:0.14.0")
     implementation("dev.mobile:dadb:2.0.0")
     implementation(project(":stream"))
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
