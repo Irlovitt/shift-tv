@@ -33,11 +33,16 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.irlovitt.shift.MediaNames
+import com.irlovitt.shift.Track
+import com.irlovitt.shift.ui.ShiftButton
+import com.irlovitt.shift.ui.ShiftRowTitle
+import com.irlovitt.shift.ui.ShiftTile
 
-val Accent = Color(0xFF4F8CFF)
-val Background = Color(0xFF101418)
-val Panel = Color(0xFF1B222A)
-val Quiet = Color(0xFF9AA6B2)
+val Accent = com.irlovitt.shift.ui.ShiftColors.Accent
+val Background = com.irlovitt.shift.ui.ShiftColors.Background
+val Panel = com.irlovitt.shift.ui.ShiftColors.Panel
+val Quiet = com.irlovitt.shift.ui.ShiftColors.Quiet
 
 enum class Tab(val title: String) { Home("Home"), Movies("Movies"), Music("Music"), Games("Games"), Apps("Apps"), Settings("Settings") }
 
@@ -90,32 +95,17 @@ fun ShiftDesktop() {
     LaunchedEffect(Unit) { runCatching { firstTab.requestFocus() } }
 }
 
-/** A focusable, clickable box with Shift's highlight: white ring, slight growth. */
+// Tiles, buttons and headings come from Shift's shared interface kit, so both versions look alike.
 @Composable
-fun Tile(modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit, content: @Composable BoxScope.(Boolean) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier
-            .scale(if (focused) 1.05f else 1f)
-            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
-            .onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.Spacebar || e.key == Key.DirectionCenter)) { onClick(); true } else false }
-            .focusable()
-            .background(if (focused) Color(0xFF2B3A4E) else Panel, shape)
-            .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier),
-        contentAlignment = Alignment.Center,
-    ) { content(focused) }
-}
+fun Tile(modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit, content: @Composable BoxScope.(Boolean) -> Unit) =
+    ShiftTile(modifier, onFocus = onFocus, onClick = onClick, content = content)
 
 @Composable
-fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit) {
-    Tile(modifier.height(44.dp).widthIn(min = 110.dp), onFocus = onFocus, onClick = onClick) { focused ->
-        Text(label, color = if (selected || focused) Color.White else Quiet, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 20.dp))
-    }
-}
+fun Pill(label: String, selected: Boolean, modifier: Modifier = Modifier, onFocus: () -> Unit = {}, onClick: () -> Unit) =
+    ShiftButton(label, modifier, selected = selected, onFocus = onFocus, onClick = onClick)
 
 @Composable
-fun RowTitle(t: String) = Text(t, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 10.dp))
+fun RowTitle(t: String) = ShiftRowTitle(t)
 
 @Composable
 fun AppRow(title: String, apps: List<LinuxApp>) {
@@ -157,7 +147,7 @@ fun MediaTab(folder: String, ext: Set<String>, kind: String) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(12.dp)) {
                         items(fs, key = { it.absolutePath }) { f ->
                             Tile(Modifier.size(200.dp, if (kind == "music") 120.dp else 260.dp), onClick = { Linux.play(f.absolutePath) }) {
-                                Text(f.nameWithoutExtension.replace('.', ' ').replace('_', ' '), color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(12.dp))
+                                Text(displayName(f, kind), color = Color.White, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(12.dp))
                             }
                         }
                     }
@@ -203,4 +193,13 @@ fun SettingsTab() {
         }
         Text("Shift for Linux · ${Linux.hostname()} · GPLv3", color = Quiet)
     }
+}
+
+/** Names read the same way as on Fire TV: "The.Matrix.1999.1080p.mkv" → "The Matrix (1999)". */
+fun displayName(f: File, kind: String): String {
+    val t = Track(f.nameWithoutExtension, f.absolutePath, f.parentFile?.name.orEmpty())
+    if (kind == "music") return f.nameWithoutExtension
+    MediaNames.episode(t)?.let { return "${it.show}\n${MediaNames.episodeLabel(it)}" }
+    val m = MediaNames.movie(t)
+    return m.name + (m.year?.let { " ($it)" } ?: "")
 }

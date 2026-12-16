@@ -9,6 +9,7 @@ plugins {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation("org.json:json:20240303")

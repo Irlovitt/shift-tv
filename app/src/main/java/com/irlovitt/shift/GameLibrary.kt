@@ -176,8 +176,7 @@ object GameLibrary {
     }
 
     /** "Super Mario World (USA) [!]" → "Super Mario World". */
-    fun cleanTitle(base: String): String =
-        base.replace(Regex("\\s*[\\[(][^\\])]*[\\])]"), "").replace('_', ' ').trim().ifEmpty { base }
+    fun cleanTitle(base: String): String = MediaNames.cleanTitle(base)
 
     /** Starts the game straight in RetroArch with the right core; RetroArch's menu stays out of the way. */
     fun launch(context: Context, game: Game): Boolean {

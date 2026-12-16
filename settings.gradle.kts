@@ -21,3 +21,5 @@ include(":app")
 include(":stream")
 // Shift for Linux PCs (Compose for Desktop).
 include(":desktop")
+// Code shared by both.
+include(":shared")

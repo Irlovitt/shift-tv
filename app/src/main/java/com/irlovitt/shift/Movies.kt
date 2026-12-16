@@ -7,8 +7,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** A movie file and the name and year read from its file name. */
-data class Movie(val file: Track, val name: String, val year: String?)
 
 /** Poster, description and year for a movie, from Wikipedia. */
 data class MovieInfo(val description: String?, val year: String?, val posterUrl: String?)
@@ -18,15 +16,8 @@ data class MovieInfo(val description: String?, val year: String?, val posterUrl:
  * ("The.Matrix.1999.1080p.mkv" → The Matrix, 1999); posters and descriptions from Wikipedia.
  */
 object Movies {
-    private val junk = Regex("(?i)\\b(2160p|1080p|720p|480p|4k|uhd|hdr10?|dv|bluray|blu-ray|brrip|bdrip|web-?dl|webrip|hdtv|dvdrip|x264|x265|h\\.?264|h\\.?265|hevc|aac|ac3|dts|atmos|remux|proper|repack|extended|unrated|imax|yts|rarbg)\\b.*$")
-
-    fun parse(t: Track): Movie {
-        var n = t.title.replace('.', ' ').replace('_', ' ')
-        val year = Regex("[(\\[ ]((19|20)\\d{2})[)\\] ]?").find(" $n ")?.groupValues?.get(1)
-        if (year != null) n = n.substringBefore(year).trim().trimEnd('(', '[', '-').trim()
-        n = n.replace(junk, "").replace(Regex("\\s+"), " ").trim()
-        return Movie(t, n.ifEmpty { t.title }, year)
-    }
+    // Name reading is shared with Shift for Linux.
+    fun parse(t: Track): Movie = MediaNames.movie(t)
 
     // TV episodes go to the Shows tab, not Movies.
     fun local(context: Context): List<Movie> =

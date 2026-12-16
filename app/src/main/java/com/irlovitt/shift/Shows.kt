@@ -43,45 +43,15 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** One episode file, with the show, season and episode read from its name. */
-data class Episode(val file: Track, val show: String, val season: Int, val number: Int, val title: String?)
-
-/** A show found on USB, the TV or a share, with its episodes in order. */
-data class LocalShow(val name: String, val episodes: List<Episode>) {
-    val seasons: Map<Int, List<Episode>> get() = episodes.groupBy { it.season }.toSortedMap()
-}
-
 /**
  * TV shows from your own files. Names like "The.Office.S02E05.Halloween.mkv", "Show 2x05" or
  * "Show/Season 2/05 - Title.mkv" become show → season → episode.
  */
 object Shows {
-    private val sxe = Regex("(?i)(?:^|[ ._\\-\\[(])s(\\d{1,2})[ ._\\-]?e(\\d{1,3})")
-    private val nx = Regex("(?i)(?:^|[ ._\\-\\[(])(\\d{1,2})x(\\d{2,3})(?:[ ._\\-\\])]|$)")
-    private val seasonFolder = Regex("(?i)^(season|series|s)[ ._\\-]?(\\d{1,2})$")
-    private val junk = Regex("(?i)\\b(2160p|1080p|720p|480p|4k|hdr|web-?dl|webrip|hdtv|bluray|x264|x265|hevc|h\\.?26[45]|aac|ac3|ddp?5\\.1|amzn|nf|dsnp|hulu|proper|repack)\\b.*$")
-
-    fun isEpisode(name: String) = sxe.containsMatchIn(name) || nx.containsMatchIn(name)
-
-    private fun clean(s: String) = s.replace('.', ' ').replace('_', ' ').replace(junk, "")
-        .replace(Regex("\\s+"), " ").trim().trim('-', ' ', '(', '[').trim()
-
-    fun parse(t: Track): Episode? {
-        val m = sxe.find(t.title) ?: nx.find(t.title) ?: return null
-        val season = m.groupValues[1].toInt()
-        val number = m.groupValues[2].toInt()
-        var show = clean(t.title.substring(0, m.range.first + 1).trimEnd())
-        // "Season 2/S02E05.mkv": take the show from the folder (the album holds the folder name).
-        if (show.isEmpty()) show = t.album.takeUnless { seasonFolder.matches(it) }?.let(::clean).orEmpty()
-        if (show.isEmpty()) show = "Unknown show"
-        show = show.replace(Regex("\\s*\\((19|20)\\d{2}\\)$"), "").replace(Regex("\\s+(19|20)\\d{2}$"), "")
-        val title = clean(t.title.substring(m.range.last + 1)).ifBlank { null }
-        return Episode(t, show, season, number, title)
-    }
-
-    private fun group(eps: List<Episode>): List<LocalShow> = eps.groupBy { it.show.lowercase() }
-        .map { (_, list) -> LocalShow(list.first().show, list.distinctBy { it.file.uri }.sortedWith(compareBy({ it.season }, { it.number }))) }
-        .sortedBy { it.name.lowercase() }
+    // Name reading is shared with Shift for Linux.
+    fun isEpisode(name: String) = MediaNames.isEpisode(name)
+    fun parse(t: Track): Episode? = MediaNames.episode(t)
+    private fun group(eps: List<Episode>): List<LocalShow> = MediaNames.shows(eps)
 
     /** Shows on USB drives and the TV's "TV Shows" folder. Call off the main thread. */
     fun local(context: Context): List<LocalShow> = group(
@@ -104,7 +74,7 @@ object Shows {
         return show.episodes.drop(last + 1).firstOrNull { !isWatched(c, it.file.uri) } ?: if (last < 0) show.episodes.firstOrNull() else null
     }
 
-    fun label(e: Episode) = "S${e.season} E${e.number}" + (e.title?.let { " · $it" } ?: "")
+    fun label(e: Episode) = MediaNames.episodeLabel(e)
 }
 
 /** Rows of your own shows, one per source. */

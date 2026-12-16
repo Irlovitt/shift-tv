@@ -20,7 +20,6 @@ import java.io.File
 import java.util.EnumSet
 
 /** A song file on USB, the TV, or a network share. [uri] is a file path or smb://host/share/path. */
-data class Track(val title: String, val uri: String, val album: String)
 
 /** A network folder (Windows, Mac, NAS) shared over SMB. */
 data class MusicShare(val name: String, val host: String, val share: String, val path: String, val user: String, val password: String)
