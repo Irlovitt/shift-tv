@@ -197,7 +197,7 @@ object FreeTv {
                 val arr = data.optJSONArray(epgId) ?: return@forEach
                 val progs = (0 until arr.length()).map { arr.getJSONObject(it) }
                     .map { TvProgram(0, it.getString("t"), it.getLong("s"), it.getLong("e"), it.optString("d").ifBlank { null }) }
-                    .filter { it.end > now && it.start < until }
+                    .filter { it.end > now - 30 * 60_000L && it.start < until }
                 chans.forEach { ch -> out.getOrPut(ch.tv.id) { mutableListOf() } += progs.map { it.copy(channelId = ch.tv.id) } }
             }
         }

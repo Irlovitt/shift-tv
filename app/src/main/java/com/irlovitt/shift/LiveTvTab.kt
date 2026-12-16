@@ -148,6 +148,7 @@ fun LiveTvTab(refreshKey: Int) {
                         } else false
                     },
                 ) {
+                    stickyHeader(key = "times") { TimeHeader(windowStart(System.currentTimeMillis())) }
                     bySource.forEach { (source, list) ->
                         item(key = "h_$source") {
                             Column {
@@ -156,7 +157,7 @@ fun LiveTvTab(refreshKey: Int) {
                             }
                         }
                         items(list, key = { it.id }) { ch ->
-                            ChannelRow(ch, programs[ch.id].orEmpty(), onFocused = { focusedChannel = ch }) {
+                            ChannelRow(ch, programs[ch.id].orEmpty(), windowStart(System.currentTimeMillis()), onFocused = { focusedChannel = ch }) {
                                 if (ch.stream != null) {
                                     StreamPlayerActivity.lineup = allChannels.filter { it.source == ch.source && it.stream != null }
                                     StreamPlayerActivity.guide = programs
@@ -174,15 +175,47 @@ fun LiveTvTab(refreshKey: Int) {
     if (freeOpen) FreeChannelsDialog { freeOpen = false; reload++ }
 }
 
+/** The guide shows this window: from the last half hour mark, two hours ahead. */
+private const val WINDOW_MS = 2 * 3_600_000L
+private fun windowStart(now: Long) = now - now % (30 * 60_000L)
+
+/** Widths shared by the time header and the rows so blocks line up under their times. */
+private val NUMBER_W = 56.dp
+private val LOGO_W = 64.dp
+private val NAME_W = 170.dp
+private val LEFT_W = NUMBER_W + LOGO_W + NAME_W + 36.dp
+
+/** Times across the top (every half hour for two hours) with a marker for now. */
 @Composable
-private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onFocused: () -> Unit = {}, onClick: () -> Unit) {
+private fun TimeHeader(start: Long) {
+    val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    val now = System.currentTimeMillis()
+    Row(Modifier.fillMaxWidth().background(Color(0xFF101418)).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)) {
+        Text("Now", color = Accent, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(LEFT_W))
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).height(22.dp)) {
+            val w = maxWidth
+            for (i in 0 until 4) {
+                val t = start + i * 30 * 60_000L
+                Text(
+                    fmt.format(Date(t)), color = QuietText, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = w * (i / 4f)),
+                )
+            }
+            val nowFrac = ((now - start).toFloat() / WINDOW_MS).coerceIn(0f, 1f)
+            Box(Modifier.padding(start = w * nowFrac).width(2.dp).fillMaxSize().background(Accent))
+        }
+    }
+}
+
+@Composable
+private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, start: Long, onFocused: () -> Unit = {}, onClick: () -> Unit) {
     val context = LocalContext.current
     val logo by produceState<ImageBitmap?>(initialValue = null, channel.id) {
         value = withContext(Dispatchers.IO) { channel.logoUrl?.let { FreeTv.logo(context, it) } ?: LiveTv.logo(context, channel) }
     }
     val now = System.currentTimeMillis()
+    val end = start + WINDOW_MS
     val current = programs.firstOrNull { it.start <= now && it.end > now }
-    val next = programs.firstOrNull { it.start >= (current?.end ?: now) }
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     var focused by remember { mutableStateOf(false) }
     Surface(
@@ -192,39 +225,54 @@ private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onFocused:
         colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1B222A), focusedContainerColor = Color(0xFF2B3A4E)),
         modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-        ) {
-            Text(channel.number, color = Accent, modifier = Modifier.width(64.dp))
-            Box(Modifier.size(width = 72.dp, height = 40.dp), contentAlignment = Alignment.Center) {
-                logo?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(channel.number, color = Accent, maxLines = 1, modifier = Modifier.width(NUMBER_W))
+                Box(Modifier.padding(end = 12.dp).size(width = LOGO_W, height = 36.dp), contentAlignment = Alignment.Center) {
+                    logo?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+                }
+                Text(channel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 24.dp).width(NAME_W))
+                // Shows as blocks sized by running time across the two-hour window.
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).height(44.dp)) {
+                    val w = maxWidth
+                    val inWindow = programs.filter { it.end > start && it.start < end }
+                    if (inWindow.isEmpty()) {
+                        Box(
+                            Modifier.fillMaxSize().padding(end = 2.dp).background(Color(0xFF232C36), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { Text(channel.group?.let { "Live \u00b7 $it" } ?: "Live", color = QuietText, maxLines = 1) }
+                    }
+                    inWindow.forEach { p ->
+                        val from = maxOf(p.start, start)
+                        val to = minOf(p.end, end)
+                        val x = w * ((from - start).toFloat() / WINDOW_MS)
+                        val width = (w * ((to - from).toFloat() / WINDOW_MS) - 3.dp).coerceAtLeast(4.dp)
+                        val onNow = p.start <= now && p.end > now
+                        Column(
+                            Modifier.padding(start = x).width(width).fillMaxSize()
+                                .background(if (onNow) Color(0xFF2E3F57) else Color(0xFF232C36), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(p.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                            val mins = ((p.end - p.start) / 60_000).toInt()
+                            Text(
+                                "${fmt.format(Date(p.start))}\u2013${fmt.format(Date(p.end))} \u00b7 $mins min" + if (onNow) " \u00b7 ${((p.end - now) / 60_000).coerceAtLeast(1)} left" else "",
+                                color = QuietText, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
             }
-            Text(channel.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(220.dp))
-            Column(Modifier.weight(1f)) {
-                Text(current?.title ?: channel.group?.let { "Live \u00b7 $it" } ?: "Live", color = if (current == null) QuietText else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                current?.let {
-                    val left = ((it.end - now) / 60_000).coerceAtLeast(1)
-                    Text("$left min left", color = QuietText, style = MaterialTheme.typography.labelMedium)
-                }
-                // The highlighted channel shows what's on as one scrolling line.
-                val desc = current?.description
-                if (focused && !desc.isNullOrBlank()) {
-                    Text(
-                        desc,
-                        color = Color(0xFFD5DEE8),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1_200, velocity = 45.dp),
-                    )
-                }
-            }
-            Column(Modifier.width(260.dp)) {
-                next?.let {
-                    Text("Next: ${it.title}", color = QuietText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(fmt.format(Date(it.start)), color = QuietText, style = MaterialTheme.typography.labelMedium)
-                }
+            // The highlighted channel shows what's on now as one scrolling line.
+            val desc = current?.description
+            if (focused && !desc.isNullOrBlank()) {
+                Text(
+                    desc,
+                    color = Color(0xFFD5DEE8),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = LEFT_W, top = 4.dp).basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1_200, velocity = 45.dp),
+                )
             }
         }
     }

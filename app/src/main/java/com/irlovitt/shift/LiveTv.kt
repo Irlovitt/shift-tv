@@ -107,7 +107,8 @@ object LiveTv {
 
     /** Listings from now to [hours] ahead, by channel. Call off the main thread. */
     fun programs(context: Context, hours: Int = 4): Map<Long, List<TvProgram>> {
-        val now = System.currentTimeMillis()
+        // From half an hour back, so the guide's first time slot is filled in.
+        val now = System.currentTimeMillis() - 30 * 60_000L
         val end = now + hours * 3_600_000L
         val direct = runCatching {
             val out = mutableListOf<TvProgram>()
