@@ -53,7 +53,7 @@ object LiveTv {
         val system = pkg?.let { p ->
             runCatching { context.packageManager.getApplicationInfo(p, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0 }.getOrDefault(false)
         } ?: true
-        if (input?.type == android.media.tv.TvInputInfo.TYPE_TUNER || (system && pkg?.contains("news", true) != true && input != null && !input.isPassthroughInput)) return "Antenna"
+        if (system && pkg?.contains("news", true) != true && input != null && !input.isPassthroughInput) return "Antenna"
         val label = pkg?.let { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(it, 0)).toString() }.getOrNull() }
         return label ?: input?.loadLabel(context)?.toString() ?: "Other"
     }

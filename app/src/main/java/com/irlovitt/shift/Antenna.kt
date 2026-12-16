@@ -27,22 +27,34 @@ object Antenna {
     private fun label(context: Context, input: TvInputInfo) =
         runCatching { input.loadLabel(context).toString() }.getOrDefault(input.id)
 
-    /** The remembered tuner, else the one input Android marks as a tuner. */
+    /** Hidden Android flag for inputs backed by the TV's own hardware (the real tuner). */
+    private fun isHardware(input: TvInputInfo) =
+        runCatching { input.javaClass.getMethod("isHardwareInput").invoke(input) as Boolean }.getOrDefault(false)
+
+    /**
+     * Inputs that ship with the TV. Streaming apps (Pluto, Tubi) register "tuner" inputs too, and
+     * Amazon's News app registers one, so those are never treated as the antenna.
+     */
+    private fun builtIn(context: Context): List<TvInputInfo> =
+        inputs(context).filter { isSystem(context, it) && !it.serviceInfo.packageName.contains("news", true) }
+
+    /** The remembered tuner, else the TV's hardware tuner, else its only built-in tuner. */
     private fun tuner(context: Context): TvInputInfo? {
-        val all = inputs(context)
+        val candidates = builtIn(context)
         val saved = prefs(context).getString(PREF, null)
-        all.firstOrNull { it.id == saved }?.let { return it }
-        return all.filter { it.type == TvInputInfo.TYPE_TUNER }.singleOrNull()
+        candidates.firstOrNull { it.id == saved }?.let { return it }
+        if (saved != null) prefs(context).edit().remove(PREF).apply() // saved choice pointed at an app; forget it
+        candidates.filter { isHardware(it) }.singleOrNull()?.let { return it }
+        return candidates.filter { it.type == TvInputInfo.TYPE_TUNER }.singleOrNull()
     }
 
     /** Opens the tuner's own channel scan, asking once which input is the antenna if it isn't clear. */
     fun scan(context: Context) {
         tuner(context)?.let { if (setup(context, it)) return }
         // Not clear which input is the tuner: let the viewer pick from the TV's own inputs.
-        val choices = inputs(context).filter { isSystem(context, it) || it.type == TvInputInfo.TYPE_TUNER }
-            .filter { runCatching { it.createSetupIntent() }.getOrNull() != null }
+        val choices = builtIn(context).filter { runCatching { it.createSetupIntent() }.getOrNull() != null }
         if (choices.isNotEmpty()) {
-            val labels = choices.map { label(context, it) } + "None of these: open Fire TV Live TV settings"
+            val labels = choices.map { "${label(context, it)}  (${it.serviceInfo.packageName})" } + "None of these: open Fire TV Live TV settings"
             AlertDialog.Builder(context)
                 .setTitle("Which one is your antenna tuner?")
                 .setItems(labels.toTypedArray()) { _, i ->

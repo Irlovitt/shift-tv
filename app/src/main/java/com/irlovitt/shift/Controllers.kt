@@ -55,7 +55,8 @@ object Controllers {
         val name = runCatching { d.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: d.address
         val input = inputs.firstOrNull { it.name == name }
         val connected = input != null || hidden<Boolean>(d, "isConnected") == true
-        val battery = input?.let { batteryOf(it) } ?: hidden<Int>(d, "getBatteryLevel")?.takeIf { it in 0..100 }
+        // Prefer Bluetooth's own battery report; readings of 0-1% are how some remotes say "unknown".
+        val battery = (hidden<Int>(d, "getBatteryLevel")?.takeIf { it in 2..100 }) ?: input?.let { batteryOf(it) }
         return PairedDevice(d.address, name, input?.let { kindOf(it) } ?: kindOf(d, name), connected, battery, bonded)
     }
 
@@ -123,8 +124,10 @@ object Controllers {
     private fun batteryOf(input: InputDevice): Int? {
         if (Build.VERSION.SDK_INT < 31) return null
         val b = runCatching { input.batteryState }.getOrNull() ?: return null
-        if (!b.isPresent || b.capacity.isNaN()) return null
-        return (b.capacity * 100).toInt()
+        if (!b.isPresent || b.capacity.isNaN() || b.capacity < 0f) return null
+        // Some devices report 0-1, others 0-100; anything at or below 1% is treated as not reported.
+        val pct = if (b.capacity > 1f) b.capacity.toInt() else (b.capacity * 100).toInt()
+        return pct.takeIf { it in 2..100 }
     }
 
     @Suppress("UNCHECKED_CAST")
