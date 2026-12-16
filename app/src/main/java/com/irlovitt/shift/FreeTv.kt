@@ -27,27 +27,26 @@ object FreeTv {
     val builtIn = listOf(
         Source(
             "pluto", "Pluto TV",
-            listOf("https://i.mjh.nz/PlutoTV/us.m3u8", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_us.m3u"),
+            listOf("https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_us.m3u", "https://raw.githubusercontent.com/BuddyChewChew/pluto/main/pluto_us.m3u"),
             listOf("https://i.mjh.nz/PlutoTV/us.xml.gz", "https://github.com/matthuisman/i.mjh.nz/raw/refs/heads/master/PlutoTV/us.xml.gz"),
         ),
         Source(
             "samsung", "Samsung TV Plus",
-            listOf("https://i.mjh.nz/SamsungTVPlus/us.m3u8", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u"),
+            listOf("https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u"),
             listOf("https://i.mjh.nz/SamsungTVPlus/us.xml.gz", "https://i.mjh.nz/SamsungTVPlus/all.xml.gz"),
         ),
         Source(
             "plex", "Plex",
-            listOf("https://i.mjh.nz/Plex/us.m3u8", "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_us.m3u"),
+            listOf("https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_us.m3u"),
             listOf("https://i.mjh.nz/Plex/us.xml.gz", "https://i.mjh.nz/Plex/all.xml.gz"),
         ),
         Source(
             "roku", "The Roku Channel",
-            listOf("https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/roku_all.m3u", "https://i.mjh.nz/Roku/all.m3u8"),
+            listOf("https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/roku_all.m3u"),
             listOf("https://github.com/matthuisman/i.mjh.nz/raw/master/Roku/all.xml.gz"),
         ),
         Source("tubi", "Tubi (live channels)", listOf("https://www.apsattv.com/tubi.m3u"), emptyList()),
         Source("lg", "LG Channels", listOf("https://www.apsattv.com/lg.m3u"), emptyList()),
-        Source("pbs", "PBS (local stations)", listOf("https://i.mjh.nz/PBS/all.m3u8"), listOf("https://i.mjh.nz/PBS/all.xml.gz", "https://i.mjh.nz/PBS/all.xml")),
         Source(
             "freetv", "Free-TV (news and broadcasters' own free streams)",
             listOf("https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_usa.m3u8"), emptyList(),
@@ -121,7 +120,7 @@ object FreeTv {
     fun channels(context: Context): List<Channel> {
         val on = enabled(context)
         return allSources(context).filter { it.id in on }.flatMap { src ->
-            val file = fetch(context, "${src.id}.m3u", src.playlists, 6 * 3_600_000L) ?: return@flatMap emptyList<Channel>()
+            val file = fetch(context, "${src.id}.v2.m3u", src.playlists, 6 * 3_600_000L) ?: return@flatMap emptyList<Channel>()
             val text = file.readText()
             // Many playlists name their own guide in the first line.
             text.lineSequence().firstOrNull { it.startsWith("#EXTM3U") }?.let { header ->
@@ -285,6 +284,19 @@ object FreeTv {
  * Video player for free channels. Many services hand out addresses that redirect between http and
  * https and turn away players that don't look like a browser, so allow both.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+fun freeTvItem(url: String): androidx.media3.common.MediaItem {
+    // Free channels are live HLS streams, but many links (jmp2.uk/...) have no .m3u8 to say so.
+    val path = url.substringBefore('?').lowercase()
+    val b = androidx.media3.common.MediaItem.Builder().setUri(url)
+    when {
+        path.endsWith(".mpd") -> b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        path.endsWith(".mp4") || path.endsWith(".ts") || path.endsWith(".mp3") || path.endsWith(".aac") -> {}
+        else -> b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+    }
+    return b.build()
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun freeTvPlayer(context: Context): androidx.media3.exoplayer.ExoPlayer {
     val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()

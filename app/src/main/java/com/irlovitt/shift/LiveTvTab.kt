@@ -388,7 +388,7 @@ private fun PreviewWindow(channel: TvChannel?) {
                 }
                 androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.release() } }
                 androidx.compose.runtime.LaunchedEffect(channel.id) {
-                    player.setMediaItem(androidx.media3.common.MediaItem.fromUri(channel.stream))
+                    player.setMediaItem(freeTvItem(channel.stream))
                     player.prepare()
                 }
                 androidx.compose.ui.viewinterop.AndroidView(

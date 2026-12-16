@@ -59,7 +59,7 @@ class StreamPlayerActivity : ComponentActivity() {
 
     private fun play() {
         val c = lineup[index]
-        player.setMediaItem(MediaItem.fromUri(c.stream ?: return))
+        player.setMediaItem(freeTvItem(c.stream ?: return))
         player.prepare()
         player.playWhenReady = true
         info(c)
