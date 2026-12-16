@@ -2,6 +2,8 @@
 
 package com.irlovitt.shift
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.background
@@ -54,7 +56,9 @@ fun ShiftDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .width(width)
+                .heightIn(max = 600.dp)
                 .background(PanelColor, RoundedCornerShape(16.dp))
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(24.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
