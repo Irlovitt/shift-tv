@@ -89,6 +89,7 @@ fun LiveTvTab(refreshKey: Int) {
        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DialogButton("Scan antenna", Modifier.width(160.dp).focusRequesterIf(topButton, true)) { Antenna.scan(context) }
+            DialogButton("Change tuner", Modifier.width(150.dp)) { Antenna.scan(context, chooseAgain = true) }
             DialogButton("Refresh", Modifier.width(120.dp)) { FreeTv.clearDead(context); reload++ }
             DialogButton("Free channels", Modifier.width(160.dp)) { freeOpen = true }
             DialogButton("Set up", Modifier.width(110.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
@@ -367,6 +368,7 @@ private fun LiveTvSetup(onDone: () -> Unit) {
                     color = QuietText,
                 )
                 DialogButton("Scan now", Modifier.focusRequesterIf(first, true)) { Antenna.scan(context) }
+                DialogButton("Choose a different tuner") { Antenna.scan(context, chooseAgain = true) }
                 if (!SelfSetup.isSetUp(context)) {
                     Text("Shift also needs permission to read Fire TV's channel list:", color = QuietText)
                     DialogButton("Allow with one press") { settingUp = true }

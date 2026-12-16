@@ -49,14 +49,16 @@ object Antenna {
     }
 
     /** Opens the tuner's own channel scan, asking once which input is the antenna if it isn't clear. */
-    fun scan(context: Context) {
-        tuner(context)?.let { if (setup(context, it)) return }
+    fun scan(context: Context, chooseAgain: Boolean = false) {
+        if (chooseAgain) prefs(context).edit().remove(PREF).apply()
+        if (!chooseAgain) tuner(context)?.let { if (setup(context, it)) return }
         // Not clear which input is the tuner: let the viewer pick from the TV's own inputs.
         val choices = builtIn(context).filter { runCatching { it.createSetupIntent() }.getOrNull() != null }
         if (choices.isNotEmpty()) {
+            val tip = if (chooseAgain) "Pick the input you want to scan with. If none works, choose the last option." else null
             val labels = choices.map { "${label(context, it)}  (${it.serviceInfo.packageName})" } + "None of these: open Fire TV Live TV settings"
             AlertDialog.Builder(context)
-                .setTitle("Which one is your antenna tuner?")
+                .setTitle(tip?.let { "Choose a different tuner" } ?: "Which one is your antenna tuner?")
                 .setItems(labels.toTypedArray()) { _, i ->
                     val pick = choices.getOrNull(i)
                     if (pick == null) openSettings(context)
