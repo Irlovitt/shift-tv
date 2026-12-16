@@ -102,7 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install libraries
-        run: sudo apt-get update && sudo apt-get install -y libinput-dev libudev-dev libseat-dev libgbm-dev libxkbcommon-dev libwayland-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libinput-dev libudev-dev libseat-dev libgbm-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev pkg-config
       - name: Build the display server and Shift's interface
         run: |
           (cd linux/shift-display && cargo build --release --locked)
