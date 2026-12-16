@@ -68,7 +68,7 @@ const TABS: [&str; 7] = ["Home", "Movies", "Shows", "Music", "Live TV", "Games",
 #[derive(Clone)]
 pub enum Act {
     Window(String),
-    Launch(String),
+    App(data::AppRef),
     Play(String),
 }
 
@@ -90,6 +90,12 @@ enum Focus {
     Rows(usize, usize),
     /// Button row and button within it.
     Panel(usize, usize),
+    /// Holding OK on a tile at (row, col): its options, with the highlighted one.
+    Options(usize, usize, usize),
+    /// The Apps tab's Hidden apps list.
+    Hidden(usize),
+    /// Moving the tile at (row, col) with left and right.
+    Moving(usize, usize),
 }
 
 struct State {
@@ -107,21 +113,66 @@ fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
         3 => (data::music_rows(), "No music yet. Put it in your Music folder or on a USB drive."),
         4 => (vec![], "Live TV (free channels, antenna tuners and HDHomeRun) is coming to Shift for Linux next."),
         5 => (data::games_rows(), "Built-in emulation is coming to Shift for Linux next. Game apps like Steam and RetroArch appear here."),
-        _ => (data::app_rows(), "No apps found."),
+        _ => (data::app_rows(apps_columns()), "No apps found."),
     }
 }
 
+/// How many 200dp tiles fit across the Apps grid (16dp apart, 14dp/40dp row padding).
+fn apps_columns() -> usize {
+    APPS_COLUMNS.with(|c| c.get())
+}
+
+thread_local! {
+    static APPS_COLUMNS: std::cell::Cell<usize> = const { std::cell::Cell::new(6) };
+    static ART: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, slint::Image>> = Default::default();
+}
+
+/// App pictures, loaded once.
+fn art(path: &Option<std::path::PathBuf>) -> Option<slint::Image> {
+    let p = path.as_ref()?;
+    ART.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some(i) = c.get(p) {
+            return Some(i.clone());
+        }
+        let img = slint::Image::load_from_path(p).ok()?;
+        c.insert(p.clone(), img.clone());
+        Some(img)
+    })
+}
+
+/// Options when OK is held on a tile (AppOptionsDialog): what's listed, in Fire TV's order.
+fn options_for(st: &State, r: usize, c: usize) -> Vec<&'static str> {
+    let Some((_, _, Act::App(a))) = st.rows.get(r).and_then(|row| row.tiles.get(c)) else { return vec![] };
+    let mut v = vec!["Open", if data::is_pinned(&a.id) { "Unpin from Home" } else { "Pin to Home" }];
+    // Moving works in Your apps and the Apps tab, where your order shows.
+    if (st.tab == 0 && st.rows[r].title == "Your apps") || st.tab == 6 {
+        v.push("Move");
+    }
+    v.extend(["Add to folder", "Hide", "Cancel"]);
+    v
+}
+
 /// The button above a tab's rows, and the note beside it, as on Fire TV.
-fn header_for(tab: usize) -> (&'static str, &'static str) {
+fn header_for(tab: usize) -> (String, &'static str) {
     match tab {
-        1 => ("Set up Movies", "Movies from Plex, Jellyfin, Emby, USB, this PC and your network shares."),
-        _ => ("", ""),
+        1 => ("Set up Movies".into(), "Movies from Plex, Jellyfin, Emby, USB, this PC and your network shares."),
+        // AppsSection: a Hidden apps button when any are hidden.
+        6 => {
+            let n = data::hidden_apps().len();
+            (if n > 0 { format!("Hidden apps ({n})") } else { String::new() }, "")
+        }
+        _ => (String::new(), ""),
     }
 }
 
 /// Row heights, matching the Fire TV layout (title, 14dp padding, tile and label, 14dp, 8dp gap).
 fn row_height(r: &Row) -> f32 {
     let tile = if r.kind == 1 { 233.0 } else { 140.5 };
+    if r.title.is_empty() {
+        // A grid row (Apps tab): 16dp between rows.
+        return tile + 16.0;
+    }
     if r.divider { 11.0 + 10.0 + 24.0 + 10.0 + 14.0 + tile + 14.0 + 16.0 } else { 28.0 + 14.0 + tile + 14.0 + 8.0 }
 }
 
@@ -137,10 +188,17 @@ fn rows_top(st: &State, message_shown: bool) -> f32 {
     if message_shown {
         y += 40.0;
     }
+    if matches!(st.focus, Focus::Moving(..)) {
+        y += 28.0;
+    }
     y
 }
 
 fn render(ui: &Shell, st: &State, message: &str) {
+    let w = ui.window().size().width as f32 / ui.window().scale_factor();
+    if w > 0.0 {
+        APPS_COLUMNS.with(|c| c.set((((w - 96.0 - 54.0 + 16.0) / 216.0).floor() as usize).max(1)));
+    }
     let mut y = rows_top(st, st.rows.is_empty());
     let model: Vec<TileRow> = st
         .rows
@@ -151,7 +209,18 @@ fn render(ui: &Shell, st: &State, message: &str) {
                 kind: r.kind,
                 style: if r.divider { 1 } else { 0 },
                 y: y,
-                tiles: ModelRc::new(VecModel::from(r.tiles.iter().map(|(l, s, _)| Tile { label: l.into(), sub: s.into() }).collect::<Vec<_>>())),
+                tiles: ModelRc::new(VecModel::from(
+                    r.tiles
+                        .iter()
+                        .map(|(l, s, a)| {
+                            let (img, banner) = match a {
+                                Act::App(app) => (art(&app.art), app.banner),
+                                _ => (None, false),
+                            };
+                            Tile { label: l.into(), sub: s.into(), has_art: img.is_some(), art: img.unwrap_or_default(), banner }
+                        })
+                        .collect::<Vec<_>>(),
+                )),
             };
             y += row_height(r);
             row
@@ -161,7 +230,7 @@ fn render(ui: &Shell, st: &State, message: &str) {
     ui.set_message(if st.rows.is_empty() { message.into() } else { SharedString::default() });
     ui.set_tab(st.tab as i32);
     let (hb, hn) = header_for(st.tab);
-    ui.set_header_button(hb.into());
+    ui.set_header_button(hb.as_str().into());
     ui.set_header_note(hn.into());
     ui.set_banner(st.tab == 0);
     update_focus(ui, st);
@@ -172,20 +241,50 @@ fn update_focus(ui: &Shell, st: &State) {
         Focus::Top(i) => (i as i32, -1, 0),
         Focus::Header => (-1, -1, 0),
         Focus::Rows(r, c) => (-1, r as i32, c as i32),
-        Focus::Panel(..) => (-1, -1, 0),
+        Focus::Panel(..) | Focus::Hidden(_) => (-1, -1, 0),
+        Focus::Options(r, c, _) | Focus::Moving(r, c) => (-1, r as i32, c as i32),
     };
+    ui.set_moving(matches!(st.focus, Focus::Moving(..)));
+    // Hold-OK options, or the Hidden apps list.
+    match st.focus {
+        Focus::Options(r, c, i) => {
+            let title = st.rows.get(r).and_then(|row| row.tiles.get(c)).map(|t| t.0.clone()).unwrap_or_default();
+            ui.set_dialog_title(title.into());
+            ui.set_dialog_items(ModelRc::new(VecModel::from(options_for(st, r, c).into_iter().map(SharedString::from).collect::<Vec<_>>())));
+            ui.set_dialog_index(i as i32);
+            ui.set_dialog_open(true);
+        }
+        Focus::Hidden(i) => {
+            ui.set_dialog_title("Hidden apps".into());
+            let mut items: Vec<SharedString> = data::hidden_apps().into_iter().map(|a| SharedString::from(format!("Show {}", a.name))).collect();
+            items.push("Close".into());
+            ui.set_dialog_items(ModelRc::new(VecModel::from(items)));
+            ui.set_dialog_index(i as i32);
+            ui.set_dialog_open(true);
+        }
+        _ => ui.set_dialog_open(false),
+    }
     ui.set_header_selected(st.focus == Focus::Header);
     // Home's banner describes the highlighted app, like on Fire TV.
     let user = user_name();
     match st.focus {
         Focus::Rows(r, c) if st.tab == 0 => {
-            let name = st.rows.get(r).and_then(|row| row.tiles.get(c)).map(|t| t.0.clone()).unwrap_or_default();
+            let tile = st.rows.get(r).and_then(|row| row.tiles.get(c));
+            let name = tile.map(|t| t.0.clone()).unwrap_or_default();
             ui.set_banner_title(name.into());
-            ui.set_banner_sub("Press OK to open".into());
+            ui.set_banner_sub("Press OK to open \u{00b7} hold OK for options".into());
+            let (img, banner) = match tile.map(|t| &t.2) {
+                Some(Act::App(a)) => (art(&a.art), a.banner),
+                _ => (None, false),
+            };
+            ui.set_banner_has_art(img.is_some());
+            ui.set_banner_is_banner(banner);
+            ui.set_banner_art(img.unwrap_or_default());
         }
         _ => {
             let mut n = user.chars();
             let first = n.next().map(|c| c.to_uppercase().collect::<String>() + n.as_str()).unwrap_or_default();
+            ui.set_banner_has_art(false);
             ui.set_banner_title(format!("Hi, {first}").into());
             ui.set_banner_sub("Pick an app below".into());
         }
@@ -239,7 +338,72 @@ fn main() -> Result<(), slint::PlatformError> {
             (Focus::Top(_), _) => focus,
             (Focus::Header, "up") | (Focus::Header, "back") => Focus::Top(st.tab + 1),
             (Focus::Header, "down") if !st.rows.is_empty() => Focus::Rows(0, 0),
+            (Focus::Header, "ok") if st.tab == 6 => Focus::Hidden(0),
             (Focus::Header, _) => focus,
+            // Hidden apps: choosing one shows it again.
+            (Focus::Hidden(i), "up") => Focus::Hidden(i.saturating_sub(1)),
+            (Focus::Hidden(i), "down") => Focus::Hidden((i + 1).min(data::hidden_apps().len())),
+            (Focus::Hidden(_), "back") => Focus::Header,
+            (Focus::Hidden(i), "ok") => {
+                let hidden = data::hidden_apps();
+                match hidden.get(i) {
+                    Some(a) => {
+                        data::set_hidden(&a.id, false);
+                        reload = true;
+                        if hidden.len() > 1 { Focus::Hidden(i.min(hidden.len() - 2)) } else { Focus::Top(st.tab + 1) }
+                    }
+                    None => Focus::Header,
+                }
+            }
+            (Focus::Hidden(_), _) => focus,
+            // Hold OK: the tile's options.
+            (Focus::Rows(r, c), "hold") if !options_for(&st, r, c).is_empty() => Focus::Options(r, c, 0),
+            (Focus::Options(r, c, i), "up") => Focus::Options(r, c, i.saturating_sub(1)),
+            (Focus::Options(r, c, i), "down") => Focus::Options(r, c, (i + 1).min(options_for(&st, r, c).len() - 1)),
+            (Focus::Options(r, c, _), "back") => Focus::Rows(r, c),
+            (Focus::Options(r, c, i), "ok") => {
+                let choice = options_for(&st, r, c).get(i).copied().unwrap_or("Cancel");
+                let app = match st.rows.get(r).and_then(|row| row.tiles.get(c)) {
+                    Some((_, _, Act::App(a))) => Some(a.clone()),
+                    _ => None,
+                };
+                match (choice, app) {
+                    ("Open", Some(a)) => {
+                        data::act(&Act::App(a));
+                        Focus::Rows(r, c)
+                    }
+                    ("Pin to Home" | "Unpin from Home", Some(a)) => {
+                        data::toggle_pin(&a.id);
+                        reload = true;
+                        Focus::Rows(r, c)
+                    }
+                    ("Move", Some(_)) => Focus::Moving(r, c),
+                    ("Hide", Some(a)) => {
+                        data::set_hidden(&a.id, true);
+                        reload = true;
+                        Focus::Rows(r, c)
+                    }
+                    ("Add to folder", _) => {
+                        ui.set_dialog_title("Folders are coming to Shift for Linux next".into());
+                        return;
+                    }
+                    _ => Focus::Rows(r, c),
+                }
+            }
+            (Focus::Options(..), _) => focus,
+            // Moving a tile: left and right move it, OK or Back drops it (saved as you go).
+            (Focus::Moving(r, c), "left" | "right") => {
+                let delta = if k.as_str() == "left" { -1 } else { 1 };
+                if let Some((_, _, Act::App(a))) = st.rows.get(r).and_then(|row| row.tiles.get(c)) {
+                    let id = a.id.clone();
+                    data::move_app(&id, delta);
+                    reload = true;
+                }
+                let n = st.rows[r].tiles.len() as i32;
+                Focus::Moving(r, (c as i32 + delta).clamp(0, (n - 1).max(0)) as usize)
+            }
+            (Focus::Moving(r, c), "ok" | "back") => Focus::Rows(r, c),
+            (Focus::Moving(..), _) => focus,
             (Focus::Rows(r, c), "left") => Focus::Rows(r, c.saturating_sub(1)),
             (Focus::Rows(r, c), "right") => Focus::Rows(r, (c + 1).min(st.rows[r].tiles.len().saturating_sub(1))),
             (Focus::Rows(0, _), "up") if !header_for(st.tab).0.is_empty() => Focus::Header,
@@ -290,6 +454,17 @@ fn main() -> Result<(), slint::PlatformError> {
         if reload {
             let (rows, msg) = rows_for(st.tab);
             st.rows = rows;
+            // Keep the highlight on something that still exists.
+            let clamp = |r: usize, c: usize, rows: &Vec<Row>| {
+                if rows.is_empty() { return None; }
+                let r = r.min(rows.len() - 1);
+                Some((r, c.min(rows[r].tiles.len().saturating_sub(1))))
+            };
+            st.focus = match st.focus {
+                Focus::Rows(r, c) => clamp(r, c, &st.rows).map(|(r, c)| Focus::Rows(r, c)).unwrap_or(Focus::Top(st.tab + 1)),
+                Focus::Moving(r, c) => clamp(r, c, &st.rows).map(|(r, c)| Focus::Moving(r, c)).unwrap_or(Focus::Top(st.tab + 1)),
+                f => f,
+            };
             render(&ui, &st, msg);
         } else {
             update_focus(&ui, &st);

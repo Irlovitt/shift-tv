@@ -20,6 +20,9 @@ pub const VIDEO: &[&str] = &["mkv", "mp4", "avi", "mov", "m4v", "webm", "ts", "w
 pub const AUDIO: &[&str] = &["mp3", "flac", "ogg", "opus", "m4a", "aac", "wav"];
 
 struct App {
+    id: String,
+    icon: Option<String>,
+    art: Option<String>,
     name: String,
     exec: String,
     shift: bool,
@@ -54,7 +57,8 @@ fn apps() -> Vec<App> {
             if id.starts_with("shift") || out.iter().any(|(i, _)| *i == id) {
                 continue;
             }
-            if let Some(a) = parse_desktop(&p) {
+            if let Some(mut a) = parse_desktop(&p) {
+                a.id = id.clone();
                 out.push((id, a));
             }
         }
@@ -69,6 +73,7 @@ fn parse_desktop(p: &Path) -> Option<App> {
     let mut main = false;
     let (mut name, mut exec, mut kind, mut cats) = (None, None, None, String::new());
     let (mut hidden, mut shift) = (false, false);
+    let (mut icon, mut art) = (None, None);
     for line in text.lines() {
         let l = line.trim();
         if l.starts_with('[') {
@@ -84,17 +89,145 @@ fn parse_desktop(p: &Path) -> Option<App> {
             "Categories" => cats = v.to_string(),
             "NoDisplay" | "Hidden" if v == "true" => hidden = true,
             "X-Shift-App" if v == "true" => shift = true,
+            "Icon" if icon.is_none() => icon = Some(v.to_string()),
+            "X-Shift-Art" => art = Some(v.to_string()),
             _ => {}
         }
     }
     if hidden || kind.as_deref() != Some("Application") {
         return None;
     }
-    Some(App { name: name?, exec: exec?, shift, categories: cats })
+    Some(App { id: String::new(), icon, art, name: name?, exec: exec?, shift, categories: cats })
+}
+
+/// An app on a tile: what to start, and its picture. A Shift app's 16:9 banner (X-Shift-Art) fills the
+/// tile; an ordinary icon sits in the middle, as Fire TV does with app icons.
+#[derive(Clone)]
+pub struct AppRef {
+    pub id: String,
+    pub name: String,
+    pub exec: String,
+    pub art: Option<PathBuf>,
+    pub banner: bool,
+}
+
+fn app_ref(a: &App) -> AppRef {
+    let banner = a.art.as_ref().map(PathBuf::from).filter(|p| p.exists());
+    AppRef {
+        id: a.id.clone(),
+        name: a.name.clone(),
+        exec: a.exec.clone(),
+        banner: banner.is_some(),
+        art: banner.or_else(|| a.icon.as_deref().and_then(icon_path)),
+    }
+}
+
+/// Finds an icon by its theme name, largest first, in the places Linux keeps app icons.
+pub fn icon_path(name: &str) -> Option<PathBuf> {
+    let p = Path::new(name);
+    if p.is_absolute() {
+        return p.exists().then(|| p.to_path_buf());
+    }
+    let h = home();
+    let bases = [
+        format!("{h}/.local/share/icons/hicolor"),
+        format!("{h}/.local/share/flatpak/exports/share/icons/hicolor"),
+        "/var/lib/flatpak/exports/share/icons/hicolor".to_string(),
+        "/usr/share/icons/hicolor".to_string(),
+        "/usr/local/share/icons/hicolor".to_string(),
+    ];
+    for size in ["scalable", "512x512", "256x256", "192x192", "128x128", "96x96", "64x64", "48x48"] {
+        for b in &bases {
+            for ext in ["svg", "png"] {
+                let f = PathBuf::from(format!("{b}/{size}/apps/{name}.{ext}"));
+                if f.exists() {
+                    return Some(f);
+                }
+            }
+        }
+    }
+    for ext in ["svg", "png", "xpm"] {
+        let f = PathBuf::from(format!("/usr/share/pixmaps/{name}.{ext}"));
+        if f.exists() && ext != "xpm" {
+            return Some(f);
+        }
+    }
+    None
 }
 
 fn app_tiles(list: &[&App]) -> Vec<(String, String, Act)> {
-    list.iter().map(|a| (a.name.clone(), if a.shift { "Shift app".into() } else { String::new() }, Act::Launch(a.exec.clone()))).collect()
+    list.iter().map(|a| (a.name.clone(), String::new(), Act::App(app_ref(a)))).collect()
+}
+
+/// A profile's Home arrangement (Store.kt's Arrangement and HomeLayout's pinned): tile order, hidden
+/// apps and pinned apps, saved in ~/.config/shift/home.
+#[derive(Default, Clone)]
+pub struct Arrangement {
+    pub order: Vec<String>,
+    pub hidden: Vec<String>,
+    pub pinned: Vec<String>,
+}
+
+fn arrangement_file() -> PathBuf {
+    let base = std::env::var("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(home()).join(".config"));
+    base.join("shift").join("home")
+}
+
+impl Arrangement {
+    pub fn load() -> Self {
+        let mut a = Arrangement::default();
+        for line in read(&arrangement_file().to_string_lossy()).lines() {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let list: Vec<String> = v.split(',').filter(|x| !x.is_empty()).map(String::from).collect();
+            match k {
+                "order" => a.order = list,
+                "hidden" => a.hidden = list,
+                "pinned" => a.pinned = list,
+                _ => {}
+            }
+        }
+        a
+    }
+
+    pub fn save(&self) {
+        let f = arrangement_file();
+        let _ = fs::create_dir_all(f.parent().unwrap());
+        let _ = fs::write(f, format!("order={}\nhidden={}\npinned={}\n", self.order.join(","), self.hidden.join(","), self.pinned.join(",")));
+    }
+}
+
+/// Your apps in your order (new apps at the end), without hidden ones.
+fn arranged(all: &[App], arr: &Arrangement) -> Vec<usize> {
+    let mut idx: Vec<usize> = arr.order.iter().filter_map(|id| all.iter().position(|a| &a.id == id)).collect();
+    for i in 0..all.len() {
+        if !idx.contains(&i) {
+            idx.push(i);
+        }
+    }
+    idx.retain(|i| !arr.hidden.contains(&all[*i].id));
+    idx
+}
+
+/// Moves an app one place left or right in Your apps, saving the new order.
+pub fn move_app(id: &str, delta: i32) {
+    let all = apps();
+    let mut arr = Arrangement::load();
+    let mut ids: Vec<String> = arranged(&all, &arr).into_iter().map(|i| all[i].id.clone()).collect();
+    if let Some(from) = ids.iter().position(|x| x == id) {
+        let to = (from as i32 + delta).clamp(0, ids.len() as i32 - 1) as usize;
+        let x = ids.remove(from);
+        ids.insert(to, x);
+        // Keep hidden apps in the saved order too, after the visible ones.
+        ids.extend(arr.hidden.iter().cloned());
+        arr.order = ids;
+        arr.save();
+    }
+}
+
+pub fn hidden_apps() -> Vec<AppRef> {
+    let all = apps();
+    let arr = Arrangement::load();
+    all.iter().filter(|a| arr.hidden.contains(&a.id)).map(app_ref).collect()
 }
 
 /// Running apps, from shift-display: (id, title).
@@ -121,9 +254,17 @@ fn tell_display(cmd: &str) {
     }
 }
 
+/// Home's rows, as HomeSection builds them: Pinned, then Your apps, then rows that come and go.
 pub fn home_rows() -> Vec<Row> {
     let all = apps();
-    let mut rows = vec![row("Your apps", 0, false, app_tiles(&all.iter().collect::<Vec<_>>()))];
+    let arr = Arrangement::load();
+    let mut rows = Vec::new();
+    let pinned: Vec<&App> = arr.pinned.iter().filter_map(|id| all.iter().find(|a| &a.id == id)).collect();
+    if !pinned.is_empty() {
+        rows.push(row("Pinned", 0, false, app_tiles(&pinned)));
+    }
+    let mine: Vec<&App> = arranged(&all, &arr).into_iter().map(|i| &all[i]).collect();
+    rows.push(row("Your apps", 0, false, app_tiles(&mine)));
     let run = running();
     if !run.is_empty() {
         rows.push(row("Running", 0, false, run.into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect()));
@@ -131,10 +272,13 @@ pub fn home_rows() -> Vec<Row> {
     rows
 }
 
-pub fn app_rows() -> Vec<Row> {
+/// The Apps tab: every app that isn't hidden, in your order, as a grid (rows without titles).
+pub fn app_rows(columns: usize) -> Vec<Row> {
     let all = apps();
+    let arr = Arrangement::load();
+    let all: Vec<App> = arranged(&all, &arr).into_iter().map(|i| all[i].clone_app()).collect();
     let refs: Vec<&App> = all.iter().collect();
-    refs.chunks(8).enumerate().map(|(i, c)| row(if i == 0 { "All apps" } else { "" }, 0, false, app_tiles(c))).collect()
+    refs.chunks(columns.max(1)).map(|c| row("", 0, false, app_tiles(c))).collect()
 }
 
 /// "The.Matrix.1999.1080p.BluRay" → "The Matrix (1999)".
@@ -465,8 +609,8 @@ pub fn clock() -> String {
 pub fn act(a: &Act) {
     match a {
         Act::Window(id) => tell_display(&format!("show {id}")),
-        Act::Launch(exec) => {
-            let mut cmd = exec.clone();
+        Act::App(a) => {
+            let mut cmd = a.exec.clone();
             for code in ["%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k", "%v", "%m"] {
                 cmd = cmd.replace(code, "");
             }
@@ -476,4 +620,35 @@ pub fn act(a: &Act) {
             let _ = Command::new("mpv").args(["--fs", "--save-position-on-quit", "--hwdec=auto-safe", "--force-window=yes"]).arg(path).spawn();
         }
     }
+}
+
+impl App {
+    fn clone_app(&self) -> App {
+        App { id: self.id.clone(), icon: self.icon.clone(), art: self.art.clone(), name: self.name.clone(), exec: self.exec.clone(), shift: self.shift, categories: self.categories.clone() }
+    }
+}
+
+/// Pins or unpins an app on Home.
+pub fn toggle_pin(id: &str) {
+    let mut arr = Arrangement::load();
+    if let Some(i) = arr.pinned.iter().position(|x| x == id) {
+        arr.pinned.remove(i);
+    } else {
+        arr.pinned.push(id.to_string());
+    }
+    arr.save();
+}
+
+pub fn is_pinned(id: &str) -> bool {
+    Arrangement::load().pinned.iter().any(|x| x == id)
+}
+
+pub fn set_hidden(id: &str, hidden: bool) {
+    let mut arr = Arrangement::load();
+    arr.hidden.retain(|x| x != id);
+    if hidden {
+        arr.hidden.push(id.to_string());
+        arr.pinned.retain(|x| x != id);
+    }
+    arr.save();
 }

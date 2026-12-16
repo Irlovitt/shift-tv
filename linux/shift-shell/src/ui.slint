@@ -5,7 +5,7 @@
 import "../fonts/Roboto-Regular.ttf";
 import "../fonts/Roboto-Medium.ttf";
 
-export struct Tile { label: string, sub: string }
+export struct Tile { label: string, sub: string, art: image, has-art: bool, banner: bool }
 // kind 0: app tile (200dp 16:9, name below). kind 1: poster (130x195, one or two lines below).
 // style 0: big title (titleLarge). style 1: divider, then title (titleMedium), as in Movies/Shows/Games.
 export struct TileRow { title: string, kind: int, style: int, y: length, tiles: [Tile] }
@@ -41,14 +41,20 @@ component Ring inherits Rectangle {
 component AppTile inherits Rectangle {
     in property <Tile> tile;
     in property <bool> selected;
+    in property <bool> moving;
     width: 200px; height: 112.5px + 8px + 20px;
     Ring {
         x: 0; y: 0; width: 200px; height: 112.5px;
         on: selected; border-radius: 12px; background: Fire.tile;
         transform-scale: selected ? 1.05 : 1.0;
         animate transform-scale { duration: 120ms; }
-        Text { text: tile.label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 16px; }
+        clip: true;
+        if tile.has-art && tile.banner: Image { width: parent.width; height: parent.height; source: tile.art; image-fit: cover; }
+        if tile.has-art && !tile.banner: Image { x: 20px; y: 20px; width: parent.width - 40px; height: parent.height - 40px; source: tile.art; image-fit: contain; }
+        if !tile.has-art: Text { text: tile.label; color: white; font-size: 16px; letter-spacing: 0.5px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; width: parent.width - 16px; }
     }
+    // While moving (hold OK → Move), the tile keeps a 3dp accent outline.
+    if moving: Rectangle { x: 0; y: 0; width: 200px; height: 112.5px; border-radius: 12px; border-width: 3px; border-color: Fire.accent; transform-scale: selected ? 1.05 : 1.0; }
     Text { x: 4px; y: 112.5px + 8px; width: 196px; text: tile.label; color: Fire.quiet; font-size: 14px; letter-spacing: 0.2px; overflow: elide; }
 }
 
@@ -120,6 +126,16 @@ export component Shell inherits Window {
     in property <bool> banner;
     in property <string> banner-title;
     in property <string> banner-sub;
+    in property <image> banner-art;
+    in property <bool> banner-has-art;
+    in property <bool> banner-is-banner;
+    // Hold OK → Move: the tile being moved, and the hint above the rows.
+    in property <bool> moving;
+    // Hold OK → options (ShiftDialog: 420dp, 24dp padding, 10dp spacing, titleLarge title).
+    in property <bool> dialog-open;
+    in property <string> dialog-title;
+    in property <[string]> dialog-items;
+    in property <int> dialog-index;
     // A button above the rows, like "Set up Movies" (with a note beside it).
     in property <string> header-button;
     in property <string> header-note;
@@ -133,13 +149,26 @@ export component Shell inherits Window {
     property <bool> tabs-focused: top-index >= 1 && top-index <= tabs.length;
 
     forward-focus: keys;
+    property <bool> held;
     keys := FocusScope {
+        key-released(e) => {
+            if (e.text == Key.Return || e.text == " ") {
+                if (!held) { key("ok"); }
+                held = false;
+                return accept;
+            }
+            reject
+        }
         key-pressed(e) => {
             if (e.text == Key.LeftArrow) { key("left"); return accept; }
             if (e.text == Key.RightArrow) { key("right"); return accept; }
             if (e.text == Key.UpArrow) { key("up"); return accept; }
             if (e.text == Key.DownArrow) { key("down"); return accept; }
-            if (e.text == Key.Return || e.text == " ") { key("ok"); return accept; }
+            if (e.text == Key.Return || e.text == " ") {
+                // Holding OK opens options (Fire TV's long press); a short press acts on release.
+                if (e.repeat) { if (!held) { held = true; key("hold"); } return accept; }
+                return accept;
+            }
             if (e.text == Key.Escape || e.text == Key.Backspace) { key("back"); return accept; }
             reject
         }
@@ -197,6 +226,8 @@ export component Shell inherits Window {
                     if banner: Rectangle {
                         x: 0; y: 0; width: parent.width; height: 200px;
                         border-radius: 16px; background: Fire.tile; clip: true;
+                        if banner-has-art && banner-is-banner: Image { width: parent.width; height: parent.height; source: banner-art; image-fit: cover; }
+                        if banner-has-art && !banner-is-banner: Image { x: parent.width - 200px + 40px; y: 40px; width: 120px; height: 120px; source: banner-art; image-fit: contain; }
                         Rectangle { background: @linear-gradient(90deg, #101418e6 0%, #10141800 100%); }
                         VerticalLayout {
                             x: 32px; y: 0; height: 200px; alignment: center;
@@ -212,6 +243,7 @@ export component Shell inherits Window {
                         Text { text: header-note; color: Fire.quiet; font-size: 12px; font-weight: 500; letter-spacing: 0.5px; vertical-alignment: center; }
                     }
 
+                    if moving: Text { x: 0; y: banner ? 220px : 0px; text: "Moving: press left or right, then OK to drop"; color: Fire.quiet; font-size: 16px; }
                     if message != "": Text { x: 0; y: header-button != "" ? 56px : 0px; width: parent.width; text: message; color: Fire.quiet; font-size: 16px; wrap: word-wrap; }
 
                     for r[ri] in rows: Rectangle {
@@ -227,14 +259,14 @@ export component Shell inherits Window {
                         Rectangle {
                             property <length> pitch: r.kind == 1 ? 144px : 216px;
                             property <length> tile-w: r.kind == 1 ? 130px : 200px;
-                            y: (r.style == 1 ? 11px + 10px + 24px + 10px : 28px) + 14px;
+                            y: r.title == "" ? 0px : (r.style == 1 ? 11px + 10px + 24px + 10px : 28px) + 14px;
                             height: r.kind == 1 ? 233px : 140.5px;
                             x: 14px + ((ri == sel-row) ? min(0px, parent.width - 14px - 40px - sel-col * pitch - tile-w) : 0px);
                             animate x { duration: 160ms; easing: ease-out; }
                             for t[ti] in r.tiles: Rectangle {
                                 x: ti * pitch; y: 0; width: tile-w; height: parent.height;
                                 if r.kind == 1: PosterTile { x: 0; y: 0; tile: t; selected: ri == sel-row && ti == sel-col; }
-                                if r.kind != 1: AppTile { x: 0; y: 0; tile: t; selected: ri == sel-row && ti == sel-col; }
+                                if r.kind != 1: AppTile { x: 0; y: 0; tile: t; selected: ri == sel-row && ti == sel-col; moving: moving && ri == sel-row && ti == sel-col; }
                             }
                         }
                     }
@@ -295,6 +327,19 @@ export component Shell inherits Window {
                             }
                         }
                     }
+                }
+            }
+        }
+        if dialog-open: Rectangle {
+            background: #00000099;
+            Rectangle {
+                width: 420px; height: min(600px, 24px + 28px + dialog-items.length * 50px + 24px);
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                background: Fire.panel; border-radius: 16px; clip: true;
+                Text { x: 24px; y: 24px; text: dialog-title; color: white; font-size: 22px; overflow: elide; width: parent.width - 48px; }
+                for d[di] in dialog-items: TvButton {
+                    x: 24px; y: 24px + 28px + 10px + di * 50px; width: parent.width - 48px;
+                    label: d; selected: di == dialog-index; centered: false;
                 }
             }
         }
