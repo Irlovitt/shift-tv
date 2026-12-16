@@ -1,8 +1,12 @@
-@file:OptIn(ExperimentalTvMaterial3Api::class)
+@file:OptIn(ExperimentalTvMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.irlovitt.shift
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +60,10 @@ fun LiveTvTab(refreshKey: Int) {
     var reload by remember { mutableIntStateOf(0) }
     var settingUp by remember { mutableStateOf(false) }
     var freeOpen by remember { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val topButton = remember { androidx.compose.ui.focus.FocusRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var lastUp by remember { mutableStateOf(0L) }
     val data by produceState<Pair<List<TvChannel>, Map<Long, List<TvProgram>>>?>(initialValue = null, reload, refreshKey) {
         value = withContext(Dispatchers.IO) {
             val antenna = prefs.getBoolean("livetv_antenna", true)
@@ -68,7 +76,7 @@ fun LiveTvTab(refreshKey: Int) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DialogButton("Scan antenna channels", Modifier.width(260.dp)) { Antenna.scan(context) }
+            DialogButton("Scan antenna channels", Modifier.width(260.dp).focusRequesterIf(topButton, true)) { Antenna.scan(context) }
             DialogButton("Refresh guide", Modifier.width(200.dp)) { reload++ }
             DialogButton("Free channels", Modifier.width(200.dp)) { freeOpen = true }
             DialogButton("Set up Live TV", Modifier.width(200.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
@@ -96,7 +104,23 @@ fun LiveTvTab(refreshKey: Int) {
                     "${channels.size} channels from Fire TV" + if (programs.isEmpty()) " · no listings yet (they fill in after a scan or once the app updates its guide)" else "",
                     color = QuietText, style = MaterialTheme.typography.labelMedium,
                 )
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+                Text("Tip: press Up twice quickly to jump back to the top.", color = QuietText, style = MaterialTheme.typography.labelSmall)
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 40.dp),
+                    // Up twice quickly: back to the top of the guide.
+                    modifier = Modifier.onPreviewKeyEvent { e ->
+                        if (e.nativeKeyEvent.action != android.view.KeyEvent.ACTION_DOWN || e.nativeKeyEvent.keyCode != android.view.KeyEvent.KEYCODE_DPAD_UP) return@onPreviewKeyEvent false
+                        val now = android.os.SystemClock.uptimeMillis()
+                        val double = now - lastUp < 400
+                        lastUp = now
+                        if (double && e.nativeKeyEvent.repeatCount == 0) {
+                            scope.launch { listState.scrollToItem(0); runCatching { topButton.requestFocus() } }
+                            true
+                        } else false
+                    },
+                ) {
                     bySource.forEach { (source, list) ->
                         item(key = "h_$source") {
                             Column {
@@ -132,12 +156,13 @@ private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onClick: (
     val current = programs.firstOrNull { it.start <= now && it.end > now }
     val next = programs.firstOrNull { it.start >= (current?.end ?: now) }
     val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
         colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF1B222A), focusedContainerColor = Color(0xFF2B3A4E)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -154,6 +179,17 @@ private fun ChannelRow(channel: TvChannel, programs: List<TvProgram>, onClick: (
                 current?.let {
                     val left = ((it.end - now) / 60_000).coerceAtLeast(1)
                     Text("$left min left", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                }
+                // The highlighted channel shows what's on as one scrolling line.
+                val desc = current?.description
+                if (focused && !desc.isNullOrBlank()) {
+                    Text(
+                        desc,
+                        color = Color(0xFFD5DEE8),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1_200, velocity = 45.dp),
+                    )
                 }
             }
             Column(Modifier.width(260.dp)) {
