@@ -116,7 +116,7 @@ fun GamesTab(refreshKey: Int) {
             Cores.builtIn(game.console) -> GameActivity.start(context, game)
             retroArch != null -> if (!GameLibrary.launch(context, game)) { message = "Couldn't start RetroArch."; return }
             game.console.core.isEmpty() -> { message = "${game.console.label} needs an emulator app. Open Emulators \u2192 Add an emulator app."; return }
-            else -> { message = "${game.console.label} games aren't built into Shift yet. For now they need RetroArch installed."; return }
+            else -> { message = "${game.console.label} games aren't built into Shift TV yet. For now they need RetroArch installed."; return }
         }
         recent = (listOf(game.path) + recent.filter { it != game.path }).take(12)
         prefs.edit().putString("recent_games", recent.joinToString("\n")).apply()
@@ -137,8 +137,8 @@ fun GamesTab(refreshKey: Int) {
         val list = games
         when {
             !access -> SetupCard(
-                "Let Shift read your USB stick",
-                "Fire TV hides this permission, so Shift turns it on itself through the TV's ADB debugging (the same setting your computer used). " +
+                "Let Shift TV read your USB stick",
+                "Fire TV hides this permission, so Shift TV turns it on itself through the TV's ADB debugging (the same setting your computer used). " +
                     "Choose Set up with one press, then OK on the box that appears.",
                 "Set up with one press",
                 secondLabel = "Check again",
@@ -290,7 +290,7 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
         ShiftDialog(title = "${console.label} emulator", onDismiss = { addingFor = null }, width = 640.dp) { f ->
             Text("Now: ${CustomEmulators.describe(context, console)}", color = QuietText)
             var first = true
-            if (Cores.builtIn(console)) { DialogButton("Use Shift's built-in emulator", Modifier.focusRequesterIf(f, first)) { CustomEmulators.set(context, console, null); reload++; addingFor = null }; first = false }
+            if (Cores.builtIn(console)) { DialogButton("Use Shift TV's built-in emulator", Modifier.focusRequesterIf(f, first)) { CustomEmulators.set(context, console, null); reload++; addingFor = null }; first = false }
             if (console.core.isNotEmpty()) DialogButton(if (retroArch != null) "Use RetroArch" else "Use RetroArch (install it from Add games first)", Modifier.focusRequesterIf(f, first)) {
                 if (retroArch != null) { CustomEmulators.set(context, console, CustomEmulators.RETROARCH); reload++; addingFor = null }
             }
@@ -309,7 +309,7 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
                     Text(o.help, color = QuietText, style = MaterialTheme.typography.labelSmall)
                 }
                 Text("Changes apply the next time a game starts.", color = QuietText, style = MaterialTheme.typography.labelSmall)
-                DialogButton("Reset to Shift's settings") { opts.forEach { EmulatorSettings.set(context, console, it.key, null) }; reload++ }
+                DialogButton("Reset to Shift TV's settings") { opts.forEach { EmulatorSettings.set(context, console, it.key, null) }; reload++ }
             }
             DialogButton("Done") { addingFor = null }
         }
@@ -335,7 +335,7 @@ private fun EmulatorsDialog(retroArch: String?, onClose: () -> Unit) {
             }
         }
         Text("Emulator for each console", color = Accent, style = MaterialTheme.typography.labelLarge)
-        Text("Choose what plays each console: Shift's built-in emulator (with its settings), RetroArch, or another emulator app you've installed. PlayStation 2 uses Play!, installed automatically the first time.", color = QuietText)
+        Text("Choose what plays each console: Shift TV's built-in emulator (with its settings), RetroArch, or another emulator app you've installed. PlayStation 2 uses Play!, installed automatically the first time.", color = QuietText)
         Console.entries.forEach { console ->
             DialogButton("${console.label}: ${CustomEmulators.describe(context, console)}") { pickedConsole = console; addingFor = "manage" }
         }

@@ -1,11 +1,11 @@
-# Shift
+# Shift TV
 
-A lightweight, server-first, ad-free home screen for Fire TV. Shift runs on top of Fire OS and replaces Amazon's home screen with a Google TV-style layout fed by your own Plex, Jellyfin and Emby servers, plus Live TV, games and easy sideloading.
+A lightweight, server-first, ad-free home screen for Fire TV. Shift TV runs on top of Fire OS and replaces Amazon's home screen with a Google TV-style layout fed by your own Plex, Jellyfin and Emby servers, plus Live TV, games and easy sideloading.
 
 **Status:** early. Working today:
 
 
-**Design principle:** Shift is the all-in-one interface. When you ask for something that needs another app, Shift installs it and sets it up as far as Android allows (direct download where the app is open source, otherwise straight to its Appstore page), then brings you back to Shift. Android still asks you to confirm each install.
+**Design principle:** Shift TV is the all-in-one interface. When you ask for something that needs another app, Shift TV installs it and sets it up as far as Android allows (direct download where the app is open source, otherwise straight to its Appstore page), then brings you back to Shift TV. Android still asks you to confirm each install.
 
 - Tabs, clock, and an Apps tab and Home row that list and open your installed apps
 - Arranging apps: hold OK on a tile to move it, put it in a folder, hide it, see app info or uninstall
@@ -14,12 +14,12 @@ A lightweight, server-first, ad-free home screen for Fire TV. Shift runs on top 
 - A large banner at the top of Home for the focused tile, ready for server and USB content
 - Home screen editor (quick panel, or hold Menu): reorder, hide, rename and resize rows, turn the banner off, arrange and unpin pinned items, undo, reset
 - Pin to Home: hold OK on an app or folder and choose Pin to Home to add it to the Pinned row
-- Updates: Shift checks GitHub on start and every 6 hours; "Update ready" appears at the top and Quick panel → Shift updates installs it (Android asks to confirm). Allow installs once: `adb shell appops set com.irlovitt.shift REQUEST_INSTALL_PACKAGES allow`
+- Updates: Shift TV checks GitHub on start and every 6 hours; "Update ready" appears at the top and Quick panel → Shift TV updates installs it (Android asks to confirm). Allow installs once: `adb shell appops set com.irlovitt.shift REQUEST_INSTALL_PACKAGES allow`
 - Close apps in the quick panel: tick one or more apps and close them to free memory. To list only recently used apps, grant usage access once: `adb shell appops set com.irlovitt.shift GET_USAGE_STATS allow`
 - Network page (quick panel → Network): wired or Wi-Fi, IP, router, DNS, private DNS, Wi-Fi signal and band, Ethernet link, a speed test with a streaming verdict, per-app data use (downloaded, uploaded, Wi-Fi vs wired, background share) and a per-app internet blocker. The blocker uses Android's VPN feature locally; nothing leaves the TV. To show the Wi-Fi network's name, grant location once: `adb shell pm grant com.irlovitt.shift android.permission.ACCESS_FINE_LOCATION`
-- Controllers and remotes (quick panel): paired controllers, remotes, keyboards and Bluetooth audio with connection and battery, pair a new controller from inside Shift, forget a device. Android asks once for the Nearby devices permission
-- Add buttons on empty tabs: Shift downloads and installs RetroArch itself from the official libretro build server; Appstore apps open straight to their install page
-- Games tab with a built-in emulator: games from a USB stick (one folder per console: nes, snes, n64, gb, gbc, gba, genesis, sms, gamegear, ps1, arcade) appear by console with box art and play inside Shift. Each console's emulator core downloads itself on first play. Back, a controller's Home button or Select + Start opens the pause menu (save and load progress, restart, quit); in-game saves are kept automatically. The Fire TV remote works as player 1 for simple games. PSP still uses RetroArch for now. USB access, once: `adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow`
+- Controllers and remotes (quick panel): paired controllers, remotes, keyboards and Bluetooth audio with connection and battery, pair a new controller from inside Shift TV, forget a device. Android asks once for the Nearby devices permission
+- Add buttons on empty tabs: Shift TV downloads and installs RetroArch itself from the official libretro build server; Appstore apps open straight to their install page
+- Games tab with a built-in emulator: games from a USB stick (one folder per console: nes, snes, n64, gb, gbc, gba, genesis, sms, gamegear, ps1, arcade) appear by console with box art and play inside Shift TV. Each console's emulator core downloads itself on first play. Back, a controller's Home button or Select + Start opens the pause menu (save and load progress, restart, quit); in-game saves are kept automatically. The Fire TV remote works as player 1 for simple games. PSP still uses RetroArch for now. USB access, once: `adb shell appops set com.irlovitt.shift MANAGE_EXTERNAL_STORAGE allow`
 - System viewer in the quick panel: memory, CPU speed per core, chip temperature, network speed, storage and up time, with an optional corner readout
 
 Movies, Shows, Music, Live TV and Games are placeholders.
@@ -45,7 +45,7 @@ Every push to `main` builds an APK with GitHub Actions. Open the latest run unde
 
 ## Signing
 
-Builds are signed with a development key kept in `keystore/` so each build installs over the last one. It will move to a GitHub Actions secret before Shift is shared more widely.
+Builds are signed with a development key kept in `keystore/` so each build installs over the last one. It will move to a GitHub Actions secret before Shift TV is shared more widely.
 
 ## Building locally
 
@@ -53,4 +53,4 @@ Requires JDK 17, the Android SDK and Gradle 8.14: `gradle assembleDebug`.
 
 ## License
 
-Shift is free software under the GNU General Public License v3 (see LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) (GPLv3) as its game engine and downloads emulator cores built by the [Lemuroid](https://github.com/Swordfish90/Lemuroid) project; each core keeps its own license.
+Shift TV is free software under the GNU General Public License v3 (see LICENSE). It uses [LibretroDroid](https://github.com/Swordfish90/LibretroDroid) (GPLv3) as its game engine and downloads emulator cores built by the [Lemuroid](https://github.com/Swordfish90/Lemuroid) project; each core keeps its own license.

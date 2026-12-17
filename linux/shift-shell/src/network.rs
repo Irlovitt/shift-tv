@@ -186,7 +186,7 @@ impl Screen for Network {
         ));
         v.push(Item::Fixed(vec![("Choose apps to block".into(), "firewall".into(), 280.0)]));
         v.push(Item::Heading("App network use".into()));
-        v.push(Item::Quiet("Each app's data use is coming to Shift for Linux next.".into()));
+        v.push(Item::Quiet("Each app's data use is coming to Shift TV for Linux next.".into()));
         Sheet { style: Style::Wide(String::new(), None), title: "Network".into(), items: v }
     }
 
@@ -305,7 +305,7 @@ impl Screen for BlockList {
         let mut v = vec![Item::Quiet("Blocked apps can't reach the internet; everything else works as usual. A blocked app that's open is closed, so the block starts right away.".into())];
         let apps = crate::data::all_apps();
         if apps.is_empty() {
-            v.push(Item::Quiet("No Shift apps installed yet.".into()));
+            v.push(Item::Quiet("No Shift TV apps installed yet.".into()));
         }
         for (id, name) in apps {
             let b = crate::firewall::is_blocked(&id);

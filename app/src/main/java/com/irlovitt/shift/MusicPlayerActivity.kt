@@ -65,7 +65,7 @@ class MusicPlayerActivity : ComponentActivity() {
                                 DialogButton("\u23ED", Modifier.width(90.dp)) { NowPlaying.player(this@MusicPlayerActivity).seekToNextMediaItem() }
                                 DialogButton("Stop", Modifier.width(120.dp)) { NowPlaying.stop(this@MusicPlayerActivity); finish() }
                             }
-                            Text("Back: keep listening in Shift", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                            Text("Back: keep listening in Shift TV", color = QuietText, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

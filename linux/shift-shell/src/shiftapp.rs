@@ -45,7 +45,7 @@ pub fn installed() -> Vec<ShiftApp> {
             }
             match check(&root, &id, &files, &manifest) {
                 Ok(a) => out.push(a),
-                Err(why) => note(&format!("{id} is not shown in Shift: {why}")),
+                Err(why) => note(&format!("{id} is not shown in Shift TV: {why}")),
             }
         }
     }

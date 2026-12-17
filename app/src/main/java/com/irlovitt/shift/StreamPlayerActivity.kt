@@ -52,7 +52,7 @@ class StreamPlayerActivity : ComponentActivity() {
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 lineup.getOrNull(index)?.stream?.let { FreeTv.markDead(this@StreamPlayerActivity, it) }
-                show("This channel isn't playing right now, so Shift will hide it for a day. Press Up or Down for another.")
+                show("This channel isn't playing right now, so Shift TV will hide it for a day. Press Up or Down for another.")
             }
         })
         play()

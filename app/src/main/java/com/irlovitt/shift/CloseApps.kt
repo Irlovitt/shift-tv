@@ -67,7 +67,7 @@ fun CloseAppsDialog(onDismiss: () -> Unit) {
         )
         result?.let { Text(it, color = Color.White) }
         if (memory == null && SelfSetup.isSetUp(context).not()) {
-            Text("To see each app's memory, run Set up Shift's permissions in the quick panel.", color = QuietText, style = MaterialTheme.typography.bodySmall)
+            Text("To see each app's memory, run Set up Shift TV's permissions in the quick panel.", color = QuietText, style = MaterialTheme.typography.bodySmall)
         }
 
         val list = apps

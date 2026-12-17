@@ -1,22 +1,22 @@
-# Shift apps: making, publishing and verifying them
+# Shift TV apps: making, publishing and verifying them
 
-Status: draft v1 · applies to Shift for Linux and Shift for Fire TV / Android TV
+Status: draft v1 · applies to Shift TV for Linux and Shift TV for Fire TV / Android TV
 
-Anyone can make a Shift app. There is **no store and no Shift server**. Developers publish apps where
-they already do (GitHub, Flathub, their own website), people add those apps to Shift, and Shift checks
+Anyone can make a Shift TV app. There is **no store and no Shift TV server**. Developers publish apps where
+they already do (GitHub, Flathub, their own website), people add those apps to Shift TV, and Shift TV checks
 on the device itself who published each app before installing it.
 
 This document covers:
 
-1. [What a Shift app is](#1-what-a-shift-app-is)
-2. [Only Shift apps appear in Shift](#2-only-shift-apps-appear-in-shift)
+1. [What a Shift TV app is](#1-what-a-shift-app-is)
+2. [Only Shift TV apps appear in Shift TV](#2-only-shift-apps-appear-in-shift)
 3. [The `shift.json` manifest](#3-the-shiftjson-manifest)
 4. [App lists: publishing without a store](#4-app-lists-publishing-without-a-store)
 5. [Trust levels](#5-trust-levels)
 6. [Verified source: open-source apps](#6-verified-source-open-source-apps)
 7. [Verified publisher: companies and closed-source apps](#7-verified-publisher-companies-and-closed-source-apps)
 8. [Signed: a consistent key without other proof](#8-signed-a-consistent-key-without-other-proof)
-9. [What Shift checks when installing](#9-what-shift-checks-when-installing)
+9. [What Shift TV checks when installing](#9-what-shift-checks-when-installing)
 10. [Updates and pinning](#10-updates-and-pinning)
 11. [Permissions and the sandbox](#11-permissions-and-the-sandbox)
 12. [Recalls and protected names](#12-recalls-and-protected-names)
@@ -25,13 +25,13 @@ This document covers:
 
 ---
 
-## 1. What a Shift app is
+## 1. What a Shift TV app is
 
-A Shift app is an ordinary app for its platform that also:
+A Shift TV app is an ordinary app for its platform that also:
 
 - works fully with a TV remote (arrow keys, OK/Enter, Back/Esc) and with a game controller,
 - runs full screen, with text readable from across a room (about 24 px or more at 1080p),
-- returns to Shift (quits or goes back) on Back/Esc from its top level,
+- returns to Shift TV (quits or goes back) on Back/Esc from its top level,
 - ships a `shift.json` manifest (section 3).
 
 | Platform | Package format | Sandbox |
@@ -41,9 +41,9 @@ A Shift app is an ordinary app for its platform that also:
 
 One app can have both, listed together under one identity.
 
-## 2. Only Shift apps appear in Shift
+## 2. Only Shift TV apps appear in Shift TV
 
-**On Linux, Shift shows Shift apps and nothing else.** Ordinary desktop apps installed on the PC
+**On Linux, Shift TV shows Shift TV apps and nothing else.** Ordinary desktop apps installed on the PC
 (LibreOffice, a terminal, a desktop browser) never appear on Home, in the Apps grid or in Games, because
 they aren't built for a TV and a remote. An app appears only when its package meets every one of these:
 
@@ -55,30 +55,30 @@ they aren't built for a TV and a remote. An app appears only when its package me
 | Tile picture | `/app/share/shift/banner.png` inside the package | PNG, 16:9, at least 640x360 (1280x720 recommended) |
 | Publisher match | the manifest | if `publisher` is set, `id` starts with the reversed domain |
 
-An app that has a manifest but fails a rule is left out, and Shift writes the reason to its log once
-(for example `org.example.App is not shown in Shift: banner.png must be 16:9 and at least 640x360`), so
-developers can see what to fix. An app with no manifest is simply not a Shift app and isn't mentioned.
+An app that has a manifest but fails a rule is left out, and Shift TV writes the reason to its log once
+(for example `org.example.App is not shown in Shift TV: banner.png must be 16:9 and at least 640x360`), so
+developers can see what to fix. An app with no manifest is simply not a Shift TV app and isn't mentioned.
 
 The app's desktop entry is still used to start it (its `Exec`, or `flatpak run <id>` when it has none)
 and for its `Categories` (`Game` puts it on the Games tab), but its name comes from the manifest.
 
-The `tv` promises are the developer's word that the app meets section 1. Shift can't prove them by
+The `tv` promises are the developer's word that the app meets section 1. Shift TV can't prove them by
 looking at the package; who stands behind that word is what trust levels (sections 5 to 9) are for.
 
-**Fire TV / Android TV:** Shift's Home shows every TV app, because Fire TV apps are already built
-for the remote. Shift apps there are marked in `AndroidManifest.xml`, inside `<application>`:
+**Fire TV / Android TV:** Shift TV's Home shows every TV app, because Fire TV apps are already built
+for the remote. Shift TV apps there are marked in `AndroidManifest.xml`, inside `<application>`:
 
 ```xml
 <meta-data android:name="org.shift.app" android:value="true" />
 ```
 
-and Shift lists them in a **Shift apps** row ahead of other apps. Shift uses the app's
+and Shift TV lists them in a **Shift TV apps** row ahead of other apps. Shift TV uses the app's
 `android:banner` (320x180) as its tile.
 
 ## 3. The `shift.json` manifest
 
 Each app has a manifest, either inside the package (Linux: `/app/share/shift/shift.json`; Android:
-`assets/shift.json`) or linked from the app list (section 4). The copy in the app list is what Shift
+`assets/shift.json`) or linked from the app list (section 4). The copy in the app list is what Shift TV
 shows **before** installing; the copy in the package must match it on `id`, `publisher` and `source`.
 
 ```json
@@ -105,13 +105,13 @@ shows **before** installing; the copy in the package must match it on `id`, `pub
 | `publisher` | Optional. The domain that vouches for this app (section 7). |
 | `source` | Optional. The public source repository (section 6). |
 | `tv` | Required. The TV promise (section 2): `remote` and `fullscreen` must be `true`; `controller` is optional. |
-| `permissions` | What the app needs, in Shift's plain-language vocabulary (section 11). |
+| `permissions` | What the app needs, in Shift TV's plain-language vocabulary (section 11). |
 | `packages` | Where to get each platform's build. |
 
 ## 4. App lists: publishing without a store
 
 A developer hosts one JSON file at any HTTPS address (GitHub Pages, a gist, their website). People add
-that address in Shift (**Apps → Add apps from an address**), and Shift shows, installs and updates the
+that address in Shift TV (**Apps → Add apps from an address**), and Shift TV shows, installs and updates the
 apps it lists.
 
 ```json
@@ -126,16 +126,16 @@ apps it lists.
 }
 ```
 
-- Shift re-reads each list about once a day to find updates.
+- Shift TV re-reads each list about once a day to find updates.
 - A list is only an index. Being on a list proves nothing; every app is verified on its own (section 9).
 - A publisher may host its list at `https://<domain>/.well-known/shift-apps.json`. Then people can add
   the publisher by typing just the domain, for example `plex.tv`.
 
 ## 5. Trust levels
 
-Shift places every app in one of four levels and shows it on the install screen.
+Shift TV places every app in one of four levels and shows it on the install screen.
 
-| Level | What's proven | Typical app | Shift's behavior |
+| Level | What's proven | Typical app | Shift TV's behavior |
 |---|---|---|---|
 | **Verified source** | Built from a specific public repository and commit, by that repository's own build service | Open-source community apps | Installs normally; shows the repository |
 | **Verified publisher** | Signed with a key that a domain vouches for | Plex and other companies, closed or open source | Installs normally; shows "Published by *domain*" |
@@ -157,13 +157,13 @@ with the build service's identity:
   ([`actions/attest-build-provenance`](https://github.com/actions/attest-build-provenance)).
 - GitLab CI with Sigstore keyless signing (equivalent identity fields).
 
-**What Shift checks:**
+**What Shift TV checks:**
 
 1. Computes the package's SHA-256.
 2. Fetches the attestation for that digest. On GitHub:
    `GET https://api.github.com/repos/{owner}/{repo}/attestations/sha256:{digest}` (public for public
    repositories), or a `.sigstore.json` bundle published next to the package.
-3. Verifies the bundle with Sigstore's trust root, which ships inside Shift and updates with Shift:
+3. Verifies the bundle with Sigstore's trust root, which ships inside Shift TV and updates with Shift TV:
    - the signing certificate chains to Sigstore's Fulcio authority,
    - the certificate's OIDC issuer is `https://token.actions.githubusercontent.com` (GitHub) or the
      GitLab equivalent,
@@ -206,7 +206,7 @@ The publisher hosts, over HTTPS on its own domain:
 }
 ```
 
-Shift fetches this file straight from the domain, with normal certificate checks and no redirects to
+Shift TV fetches this file straight from the domain, with normal certificate checks and no redirects to
 other domains. Only whoever controls the domain can put it there, and that is the proof.
 
 ### 7.2 Ways a package can match the publisher
@@ -244,10 +244,10 @@ For developers without a domain or a supported build service:
 - **Linux:** a detached signature (section 7.3) with a key embedded in the app list entry.
 - **Android:** the APK's normal signing certificate.
 
-Shift pins the key on first install (section 10), so later updates must come from the same developer.
+Shift TV pins the key on first install (section 10), so later updates must come from the same developer.
 It can't tell people who that developer is, and the install screen says so.
 
-## 9. What Shift checks when installing
+## 9. What Shift TV checks when installing
 
 In order; any failure stops the install with a plain explanation.
 
@@ -258,20 +258,20 @@ In order; any failure stops the install with a plain explanation.
    package name is listed in the publisher file).
 5. **Protected names:** the display name isn't confusingly similar to a protected name unless the
    publisher is that name's domain (section 12).
-6. **Level:** Shift tries Verified source (section 6), then Verified publisher (section 7), then Signed
+6. **Level:** Shift TV tries Verified source (section 6), then Verified publisher (section 7), then Signed
    (section 8), and takes the strongest that passes.
 7. **Pinning:** for updates, the identity matches the one pinned at first install (section 10).
 8. **Install screen:** shows name, art, trust level ("Built from …" / "Published by …" / "Publisher not
    confirmed"), and permissions (section 11). The person confirms.
-9. **Install:** Linux through Flatpak; Android silently through Shift's one-press setup, or through
+9. **Install:** Linux through Flatpak; Android silently through Shift TV's one-press setup, or through
    Android's installer otherwise.
 
-All checks run on the device. Shift contacts only the app's own addresses, GitHub's or GitLab's
-attestation API, Sigstore's public log, and Shift's own GitHub repository for the recall list.
+All checks run on the device. Shift TV contacts only the app's own addresses, GitHub's or GitLab's
+attestation API, Sigstore's public log, and Shift TV's own GitHub repository for the recall list.
 
 ## 10. Updates and pinning
 
-At first install Shift records the app's **identity**:
+At first install Shift TV records the app's **identity**:
 
 | Level | Pinned identity |
 |---|---|
@@ -279,7 +279,7 @@ At first install Shift records the app's **identity**:
 | Verified publisher | Publisher domain |
 | Signed | Key (Linux) or signing certificate (Android) |
 
-Every update must show the same identity, or Shift refuses it and explains why. Android also enforces
+Every update must show the same identity, or Shift TV refuses it and explains why. Android also enforces
 same-certificate updates itself. A legitimate change (moving to a new repository, being bought by
 another company) needs the person to reinstall the app and approve the new identity.
 
@@ -287,7 +287,7 @@ another company) needs the person to reinstall the app and approve the new ident
 
 Verification shows who made an app, not what it does. Permissions limit what it **can** do.
 
-Shift's permission vocabulary, as shown on the install screen:
+Shift TV's permission vocabulary, as shown on the install screen:
 
 | `shift.json` value | Shown as | Linux (Flatpak) | Android |
 |---|---|---|---|
@@ -303,20 +303,20 @@ Shift's permission vocabulary, as shown on the install screen:
 
 Rules:
 
-- **Linux:** Shift compares the Flatpak's actual permissions with the manifest. If the package asks for
-  more than the manifest lists, Shift shows the package's real permissions, flags the mismatch, and
+- **Linux:** Shift TV compares the Flatpak's actual permissions with the manifest. If the package asks for
+  more than the manifest lists, Shift TV shows the package's real permissions, flags the mismatch, and
   treats the app as one level lower.
-- **Android:** Shift reads the APK's requested permissions before installing and shows them the same
-  way. Android asks again at run time for the sensitive ones. Shift can't remove a permission an APK
+- **Android:** Shift TV reads the APK's requested permissions before installing and shows them the same
+  way. Android asks again at run time for the sensitive ones. Shift TV can't remove a permission an APK
   declares, only show it before install.
 - **Wide access** (`files`, `camera`, `microphone`) always gets its own line in bold, whatever the level.
 
 ## 12. Recalls and protected names
 
-Two plain files in Shift's own GitHub repository. No server; Shift downloads them about once a day and
+Two plain files in Shift TV's own GitHub repository. No server; Shift TV downloads them about once a day and
 also ships a copy in each release.
 
-**`trust/recalls.json`**: things Shift refuses to install, and warns about if already installed:
+**`trust/recalls.json`**: things Shift TV refuses to install, and warns about if already installed:
 
 ```json
 {
@@ -338,7 +338,7 @@ also ships a copy in each release.
 
 An app whose name contains or closely resembles a protected name (case-insensitive, with look-alike
 characters such as `I`/`l` and `0`/`O` normalized) installs only if its publisher is that name's domain;
-otherwise Shift warns clearly and treats it as **Unverified**.
+otherwise Shift TV warns clearly and treats it as **Unverified**.
 
 Both files change only through public, reviewed commits, so every change is visible.
 
@@ -404,5 +404,5 @@ jobs:
   who, not what.
 - A publisher whose domain, signing key or build pipeline is compromised, until it's discovered and
   recalled.
-- Apps installed outside Shift (sideloaded APKs, software installed with a package manager). Shift can
-  mark them as "installed outside Shift" but doesn't check them.
+- Apps installed outside Shift TV (sideloaded APKs, software installed with a package manager). Shift TV can
+  mark them as "installed outside Shift TV" but doesn't check them.

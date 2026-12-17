@@ -39,13 +39,13 @@
     <!-- Android only reveals the Wi-Fi network name with location access; granted over ADB if wanted. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- Updater: installs new Shift builds (Android asks to confirm each one). -->
+    <!-- Updater: installs new Shift TV builds (Android asks to confirm each one). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Lets the app options menu open Android's uninstall prompt. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
-    <!-- Lets Shift see installed apps so it can list and open them (Android 11+). -->
+    <!-- Lets Shift TV see installed apps so it can list and open them (Android 11+). -->
     <queries>
         <package android:name="com.retroarch" />
         <package android:name="com.retroarch.aarch64" />
@@ -148,22 +148,22 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
-        <!-- Shift's screensaver. -->
+        <!-- Shift TV's screensaver. -->
         <service
             android:name=".ShiftDream"
             android:exported="true"
-            android:label="Shift"
+            android:label="Shift TV"
             android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>
                 <action android:name="android.service.dreams.DreamService" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
-        <!-- Home button takeover: opens Shift when Fire TV's own home comes up. -->
+        <!-- Home button takeover: opens Shift TV when Fire TV's own home comes up. -->
         <service
             android:name=".HomeWatcher"
             android:exported="false"
-            android:label="Shift home button"
+            android:label="Shift TV home button"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

@@ -105,7 +105,7 @@ impl Screen for Advanced {
             "fit" => "Screen fit",
             "saver" => "Screensaver",
             "pc" => "About this PC",
-            "shift" => "About Shift",
+            "shift" => "About Shift TV",
             "data" => "Data and storage",
             "perms" => "Permissions",
             "testing" => "Testing",
@@ -115,20 +115,20 @@ impl Screen for Advanced {
         let mut v: Vec<Item> = Vec::new();
         match self.page {
             "menu" => {
-                v.push(Item::Entry("About Shift".into(), "Version, license, and the projects and services Shift uses".into(), "shift".into()));
+                v.push(Item::Entry("About Shift TV".into(), "Version, license, and the projects and services Shift TV uses".into(), "shift".into()));
                 v.push(Item::Entry("About this PC".into(), "Model, software versions, graphics, memory and storage".into(), "pc".into()));
                 v.push(Item::Entry("Customization".into(), "Home button, and which tabs show".into(), "custom".into()));
                 v.push(Item::Entry("Network".into(), "Connection, speed test, Wi-Fi and firewall".into(), "network".into()));
-                v.push(Item::Entry("Data and storage".into(), "Saved data Shift keeps on this PC; clear it".into(), "data".into()));
-                v.push(Item::Entry("Permissions".into(), "What Shift and Shift apps can reach on this PC".into(), "perms".into()));
+                v.push(Item::Entry("Data and storage".into(), "Saved data Shift TV keeps on this PC; clear it".into(), "data".into()));
+                v.push(Item::Entry("Permissions".into(), "What Shift TV and Shift TV apps can reach on this PC".into(), "perms".into()));
                 v.push(Item::Entry("Testing".into(), "Remote button test".into(), "testing".into()));
             }
             "custom" => {
                 let hidden = hidden_tabs().len();
-                v.push(Item::Entry("Home button".into(), "Opens Shift".into(), "home".into()));
+                v.push(Item::Entry("Home button".into(), "Opens Shift TV".into(), "home".into()));
                 v.push(Item::Entry("Tabs".into(), format!("{} of {} shown", TABS.len() - hidden, TABS.len()), "tabs".into()));
-                v.push(Item::Entry("Screensaver".into(), "Coming to Shift for Linux next".into(), "saver".into()));
-                v.push(Item::Entry("Screen fit".into(), "Edges cut off? Move Shift in from the sides".into(), "fit".into()));
+                v.push(Item::Entry("Screensaver".into(), "Coming to Shift TV for Linux next".into(), "saver".into()));
+                v.push(Item::Entry("Screen fit".into(), "Edges cut off? Move Shift TV in from the sides".into(), "fit".into()));
             }
             "tabs" => {
                 v.push(Item::Quiet("Hide what you don't use. Hidden tabs keep their settings and come back as they were. Home always shows.".into()));
@@ -139,15 +139,15 @@ impl Screen for Advanced {
                 }
             }
             "home" => {
-                v.push(Item::Quiet("On Linux, Shift is the whole screen: the PC starts straight into it, and the Home key (or the Windows key on a keyboard) always brings Shift back in front of any app.".into()));
-                v.push(info("Home button opens", "Shift"));
+                v.push(Item::Quiet("On Linux, Shift TV is the whole screen: the PC starts straight into it, and the Home key (or the Windows key on a keyboard) always brings Shift TV back in front of any app.".into()));
+                v.push(info("Home button opens", "Shift TV"));
             }
             "saver" => {
-                v.push(Item::Quiet("Shift's screensaver (artwork from your Plex server or movies, the time, and what's playing) is coming to Shift for Linux next.".into()));
+                v.push(Item::Quiet("Shift TV's screensaver (artwork from your Plex server or movies, the time, and what's playing) is coming to Shift TV for Linux next.".into()));
             }
             "fit" => {
                 let m = settings::get("screen_margin").and_then(|v| v.parse::<i32>().ok()).unwrap_or(48);
-                v.push(Item::Quiet("Some TVs crop the picture's edges. Move Shift in until the white frame below sits fully on screen.".into()));
+                v.push(Item::Quiet("Some TVs crop the picture's edges. Move Shift TV in until the white frame below sits fully on screen.".into()));
                 v.push(info("Side margin", m.to_string()));
                 v.push(Item::Fixed(vec![("Move in".into(), "in".into(), 180.0), ("Move out".into(), "out".into(), 180.0), ("Reset".into(), "reset".into(), 140.0)]));
             }
@@ -155,15 +155,15 @@ impl Screen for Advanced {
                 let cache = settings::dir().parent().map(|p| p.parent().unwrap_or(p).join(".cache/shift")).unwrap_or_default();
                 let size = sh(&format!("du -sb '{}' 2>/dev/null | cut -f1", cache.display())).parse::<f64>().unwrap_or(0.0);
                 let config = sh(&format!("du -sb '{}' 2>/dev/null | cut -f1", settings::dir().display())).parse::<f64>().unwrap_or(0.0);
-                v.push(Item::Quiet("Shift keeps a little on this PC: its settings, and saved data it can make again (sounds now; pictures and guides as more of Shift comes to Linux). Nothing is sent anywhere.".into()));
+                v.push(Item::Quiet("Shift TV keeps a little on this PC: its settings, and saved data it can make again (sounds now; pictures and guides as more of Shift TV comes to Linux). Nothing is sent anywhere.".into()));
                 v.push(info("Saved data", bytes(size)));
                 v.push(info("Settings, profiles and layouts", bytes(config)));
                 v.push(Item::Button("Clear saved data".into(), "clear".into()));
             }
             "perms" => {
-                v.push(Item::Quiet("Shift runs as your user account. Shift apps run inside Flatpak's sandbox, with only the permissions they list (shown before installing).".into()));
+                v.push(Item::Quiet("Shift TV runs as your user account. Shift TV apps run inside Flatpak's sandbox, with only the permissions they list (shown before installing).".into()));
                 let yes = |b: bool, y: &str, n: &str| if b { y.to_string() } else { n.to_string() };
-                v.push(info("Shift apps (Flatpak)", yes(has("flatpak"), "Ready", "Flatpak isn't installed")));
+                v.push(info("Shift TV apps (Flatpak)", yes(has("flatpak"), "Ready", "Flatpak isn't installed")));
                 v.push(info("USB drives", yes(has("udisksctl"), "Opened automatically", "Mounted by the system only")));
                 v.push(info("Wi-Fi and network", yes(has("nmcli"), "Managed by NetworkManager", "NetworkManager isn't installed")));
                 v.push(info("Bluetooth", yes(has("bluetoothctl"), "Ready", "BlueZ isn't installed")));
@@ -172,7 +172,7 @@ impl Screen for Advanced {
             }
             "testing" => {
                 v.push(Item::Heading("Remote button test".into()));
-                v.push(Item::Quiet("Press any button on the remote, a keyboard or a controller. If it reaches Shift, it shows here. Back still goes back.".into()));
+                v.push(Item::Quiet("Press any button on the remote, a keyboard or a controller. If it reaches Shift TV, it shows here. Back still goes back.".into()));
                 let k = LAST_KEY.lock().map(|k| k.clone()).unwrap_or_default();
                 v.push(Item::Info(String::new(), if k.is_empty() { "Waiting for a button\u{2026}".into() } else { format!("Last button: {k}") }, "waiting".into()));
             }
@@ -309,7 +309,7 @@ impl Screen for Advanced {
             "data" => "info:Saved data".into(),
             "testing" => "waiting".into(),
             "pc" => "info:Model".into(),
-            "perms" => "info:Shift apps (Flatpak)".into(),
+            "perms" => "info:Shift TV apps (Flatpak)".into(),
             "home" => "info:Home button opens".into(),
             "saver" => "back".into(),
             _ => "info:Version".into(),

@@ -110,19 +110,19 @@ fun OnePressSetupDialog(onFinished: (Boolean) -> Unit) {
         result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SelfSetup.run(context) }
     }
     val r = result
-    ShiftDialog(title = "Setting up Shift", onDismiss = { if (r != null) onFinished(r is SelfSetup.Result.Done) }, width = 560.dp) { focus ->
+    ShiftDialog(title = "Setting up Shift TV", onDismiss = { if (r != null) onFinished(r is SelfSetup.Result.Done) }, width = 560.dp) { focus ->
         when (r) {
             null -> {
                 androidx.tv.material3.Text(
                     "A box will ask to allow USB debugging. Tick \"Always allow from this computer\", then choose OK. " +
-                        "That lets Shift turn on its own permissions (USB games, recently used apps, installs, Wi-Fi name).",
+                        "That lets Shift TV turn on its own permissions (USB games, recently used apps, installs, Wi-Fi name).",
                     color = androidx.compose.ui.graphics.Color.White,
                 )
                 androidx.tv.material3.Text("Waiting for your answer…", color = QuietText)
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.focusRequesterIf(focus, false))
             }
             SelfSetup.Result.Done -> {
-                androidx.tv.material3.Text("Done. Shift now has the permissions it needs. You can turn ADB debugging off again in Fire TV settings if you like.", color = androidx.compose.ui.graphics.Color.White)
+                androidx.tv.material3.Text("Done. Shift TV now has the permissions it needs. You can turn ADB debugging off again in Fire TV settings if you like.", color = androidx.compose.ui.graphics.Color.White)
                 DialogButton("OK", androidx.compose.ui.Modifier.focusRequesterIf(focus, true)) { onFinished(true) }
             }
             SelfSetup.Result.DebuggingOff -> {

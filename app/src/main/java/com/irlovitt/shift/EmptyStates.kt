@@ -152,11 +152,11 @@ fun openPackage(context: Context, vararg packages: String): Boolean = packages.a
 @Composable
 fun MoviesEmpty(kind: String) = EmptySection(
     title = "No $kind yet",
-    body = "${kind.replaceFirstChar { it.uppercase() }} come from your own media server (Plex, Jellyfin or Emby). Connecting a server inside Shift is coming in a future update; until then, add the server's app and sign in there.",
+    body = "${kind.replaceFirstChar { it.uppercase() }} come from your own media server (Plex, Jellyfin or Emby). Connecting a server inside Shift TV is coming in a future update; until then, add the server's app and sign in there.",
     steps = listOf(
         "Choose + Add a server and pick Plex, Jellyfin or Emby.",
         "Sign in to your server in that app.",
-        "When Shift's server connection arrives, your $kind will fill this tab automatically.",
+        "When Shift TV's server connection arrives, your $kind will fill this tab automatically.",
     ),
     addLabel = "Add a server",
     options = listOf(
@@ -185,7 +185,7 @@ fun MusicEmpty() = EmptySection(
 @Composable
 fun LiveTvEmpty() = EmptySection(
     title = "Set up Live TV",
-    body = "Shift's own guide (antenna and free streaming channels in one list) is coming in a future update. You can watch antenna channels today through the TV's built-in tuner.",
+    body = "Shift TV's own guide (antenna and free streaming channels in one list) is coming in a future update. You can watch antenna channels today through the TV's built-in tuner.",
     steps = listOf(
         "Connect your antenna to the TV's ANT/Cable input.",
         "Choose + Add channels, then Scan antenna channels. It takes a few minutes.",
@@ -208,9 +208,9 @@ fun LiveTvEmpty() = EmptySection(
 @Composable
 fun GamesEmpty() = EmptySection(
     title = "No games yet",
-    body = "Shift plays games from a USB stick through RetroArch, which it downloads for you. After that, your games show up here by console and start with one press.",
+    body = "Shift TV plays games from a USB stick through RetroArch, which it downloads for you. After that, your games show up here by console and start with one press.",
     steps = listOf(
-        "Choose + Add games, then RetroArch. Shift downloads and installs it for you.",
+        "Choose + Add games, then RetroArch. Shift TV downloads and installs it for you.",
         "Put your games on a USB stick in one folder per console, for example /nes, /snes, /ps1.",
         "Pair a Bluetooth controller in Fire TV Settings → Remotes & Bluetooth Devices.",
     ),
@@ -218,7 +218,7 @@ fun GamesEmpty() = EmptySection(
     options = listOf(
         AddOption(
             "RetroArch (emulator)",
-            "Plays games from your USB stick. Shift downloads the official build and installs it.",
+            "Plays games from your USB stick. Shift TV downloads the official build and installs it.",
             packageName = "com.retroarch",
             download = { AppDownloads.retroArchUrl() },
         ) { InstalledApps.launch(it, "com.retroarch") },

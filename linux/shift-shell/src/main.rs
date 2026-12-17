@@ -126,13 +126,13 @@ fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
         return (data::server_rows(&format!("children:{}:{}", item.server, item.key)), "Loading\u{2026}");
     }
     match tab {
-        0 => (data::home_rows(), "No Shift apps yet. Only apps made for the TV and packaged for Shift appear here."),
+        0 => (data::home_rows(), "No Shift TV apps yet. Only apps made for the TV and packaged for Shift TV appear here."),
         1 => (data::movie_rows(), "Nothing here yet? Put movies in your Videos folder or on a USB drive."),
         2 => (data::show_rows(), "Shows on USB drives or in your Videos folder appear here automatically when their files are named like \"Show S01E02\"."),
         3 => (data::music_rows(), "No music yet. Put it in your Music folder or on a USB drive."),
-        4 => (vec![], "Live TV (free channels, antenna tuners and HDHomeRun) is coming to Shift for Linux next."),
-        5 => (data::games_rows(), "Built-in emulation is coming to Shift for Linux next. Game apps made for Shift appear here."),
-        _ => (data::app_rows(apps_columns()), "No Shift apps yet. Only apps made for the TV and packaged for Shift appear here."),
+        4 => (vec![], "Live TV (free channels, antenna tuners and HDHomeRun) is coming to Shift TV for Linux next."),
+        5 => (data::games_rows(), "Built-in emulation is coming to Shift TV for Linux next. Game apps made for Shift TV appear here."),
+        _ => (data::app_rows(apps_columns()), "No Shift TV apps yet. Only apps made for the TV and packaged for Shift TV appear here."),
     }
 }
 

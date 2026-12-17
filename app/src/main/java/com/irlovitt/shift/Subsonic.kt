@@ -21,7 +21,7 @@ object Subsonic : MediaServer {
     private fun auth(c: Context, user: String? = prefs(c).getString("user", null), pass: String? = Secrets.decrypt(prefs(c).getString("pass", null))): String {
         val salt = java.util.UUID.randomUUID().toString().take(8)
         val t = MessageDigest.getInstance("MD5").digest(((pass ?: "") + salt).toByteArray()).joinToString("") { "%02x".format(it) }
-        return "u=${URLEncoder.encode(user ?: "", "UTF-8")}&t=$t&s=$salt&v=1.16.1&c=Shift&f=json"
+        return "u=${URLEncoder.encode(user ?: "", "UTF-8")}&t=$t&s=$salt&v=1.16.1&c=ShiftTV&f=json"
     }
 
     private fun call(c: Context, base: String, method: String, params: String = "", a: String = auth(c)): JSONObject? = runCatching {

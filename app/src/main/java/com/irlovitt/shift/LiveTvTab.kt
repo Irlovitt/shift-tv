@@ -117,7 +117,7 @@ fun LiveTvTab(refreshKey: Int) {
             ) {
                 Text("No channels found yet", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text(
-                    (if (!SelfSetup.isSetUp(context)) "Fire TV keeps its channel list private. Choose Set up with one press so Shift can read it.\n" else "") +
+                    (if (!SelfSetup.isSetUp(context)) "Fire TV keeps its channel list private. Choose Set up with one press so Shift TV can read it.\n" else "") +
                         "No antenna channels yet? Connect the antenna, choose Scan antenna channels and wait for the scan to finish, then choose Refresh guide.\n" +
                         "Free channels (Pluto TV, Samsung TV Plus) need an internet connection; choose Free channels to turn sources on or add your own playlist.",
                     color = QuietText,
@@ -297,7 +297,7 @@ private fun FreeChannelsDialog(onDone: () -> Unit) {
         }
     }
     ShiftDialog(title = "Free channels", onDismiss = onDone, width = 620.dp) { focus ->
-        Text("Free, ad-supported channels that play inside Shift. No app or account needed.", color = QuietText)
+        Text("Free, ad-supported channels that play inside Shift TV. No app or account needed.", color = QuietText)
         sources.forEachIndexed { i, src ->
             DialogButton("${src.name}: ${if (src.id in on) "On" else "Off"}", Modifier.focusRequesterIf(focus, i == 0)) {
                 FreeTv.setEnabled(context, src.id, src.id !in on); version++
@@ -370,7 +370,7 @@ private fun LiveTvSetup(onDone: () -> Unit) {
                 DialogButton("Scan now", Modifier.focusRequesterIf(first, true)) { Antenna.scan(context) }
                 DialogButton("Choose a different tuner") { Antenna.scan(context, chooseAgain = true) }
                 if (!SelfSetup.isSetUp(context)) {
-                    Text("Shift also needs permission to read Fire TV's channel list:", color = QuietText)
+                    Text("Shift TV also needs permission to read Fire TV's channel list:", color = QuietText)
                     DialogButton("Allow with one press") { settingUp = true }
                 }
                 DialogButton("Next") { step = 3 }

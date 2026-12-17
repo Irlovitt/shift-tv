@@ -41,7 +41,7 @@ data class PlexSection(val key: String, val title: String, val type: String)
 object Plex : MediaServer {
     override val id = "plex"
     override val label = "Plex"
-    private const val PRODUCT = "Shift"
+    private const val PRODUCT = "Shift TV"
 
     private fun prefs(c: Context) = c.getSharedPreferences("shift_plex", Context.MODE_PRIVATE)
 
@@ -68,7 +68,7 @@ object Plex : MediaServer {
         conn.setRequestProperty("X-Plex-Client-Identifier", clientId(c))
         conn.setRequestProperty("X-Plex-Platform", "Android")
         conn.setRequestProperty("X-Plex-Device", "Fire TV")
-        conn.setRequestProperty("X-Plex-Device-Name", "Shift")
+        conn.setRequestProperty("X-Plex-Device-Name", "Shift TV")
         tok?.let { conn.setRequestProperty("X-Plex-Token", it) }
     }
 

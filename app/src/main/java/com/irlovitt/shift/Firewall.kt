@@ -34,7 +34,7 @@ class FirewallVpnService : VpnService() {
             return
         }
         val builder = Builder()
-            .setSession("Shift firewall")
+            .setSession("Shift TV firewall")
             .addAddress("10.215.173.1", 32)
             .addRoute("0.0.0.0", 0)
             .addAddress("fd00:5:5:5::1", 128)

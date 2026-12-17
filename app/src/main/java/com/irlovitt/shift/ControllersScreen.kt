@@ -87,7 +87,7 @@ fun ControllersScreen(state: ShiftState) {
                 DialogButton("Done", Modifier.width(140.dp)) { state.controllersOpen = false; state.panelOpen = true }
             }
             if (!granted) {
-                Text("Shift needs the Nearby devices permission to list Bluetooth devices. Choose Pair a controller to allow it.", color = QuietText)
+                Text("Shift TV needs the Nearby devices permission to list Bluetooth devices. Choose Pair a controller to allow it.", color = QuietText)
             }
             Heading("Paired")
             if (paired.isEmpty()) Text("Nothing paired yet.", color = QuietText)
@@ -125,7 +125,7 @@ fun ControllersScreen(state: ShiftState) {
                 val warn = device.kind == DeviceKind.Remote
                 DialogButton(if (warn) "Forget (you'll need to re-pair it)" else "Forget this device", Modifier.focusRequesterIf(focus, true)) {
                     close()
-                    message = if (Controllers.forget(context, device.address)) "${device.name} was removed." else "Fire TV didn't let Shift remove it. Use Fire TV controller settings."
+                    message = if (Controllers.forget(context, device.address)) "${device.name} was removed." else "Fire TV didn't let Shift TV remove it. Use Fire TV controller settings."
                     reload++
                 }
             }

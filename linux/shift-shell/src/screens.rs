@@ -47,7 +47,7 @@ pub struct QuickSettings {
 
 impl QuickSettings {
     fn soon(&mut self, id: &str) -> Flow {
-        self.note = Some((id.into(), "This part of Quick settings is coming to Shift for Linux next.".into()));
+        self.note = Some((id.into(), "This part of Quick settings is coming to Shift TV for Linux next.".into()));
         Flow::Stay
     }
 }
@@ -82,13 +82,13 @@ impl Screen for QuickSettings {
         v.extend(data::stats());
         v.push(button("Close apps", "close-apps"));
         v.push(button(format!("Stats on screen: {}", on_off(settings::flag("stats_overlay", false))), "stats"));
-        v.push(Item::Section("Shift updates".into()));
+        v.push(Item::Section("Shift TV updates".into()));
         {
             use crate::updates::{installed, state, State::*};
             let have = if installed() > 0 { installed().to_string() } else { "dev".into() };
             let st = state();
             v.push(Item::Text(match &st {
-                Done => "Installing\u{2026} Shift will close and reopen by itself in a few seconds.".into(),
+                Done => "Installing\u{2026} Shift TV will close and reopen by itself in a few seconds.".into(),
                 Downloading(p) => format!("Downloading update\u{2026} {p}%"),
                 Available(n) => format!("Build {n} is available (you have {have})."),
                 _ => format!("Up to date (build {have})."),
@@ -677,7 +677,7 @@ impl Screen for MoviesSetup {
                 v.push(Item::Button(format!("{}: connect", s.label), s.id.to_string()));
             }
         }
-        v.push(Item::Note("Network shares are coming to Shift for Linux next.".into()));
+        v.push(Item::Note("Network shares are coming to Shift TV for Linux next.".into()));
         v.push(button("Done  \u{2192}", "done"));
         Sheet { style: Style::Dialog(720.0), title: "Set up Movies".into(), items: v }
     }

@@ -178,7 +178,7 @@ fun ShiftApp(state: ShiftState, refreshKey: Int) {
             if (state.dataOpen) DataScreen { state.dataOpen = false; state.advancedOpen = true }
             if (state.advancedOpen) AdvancedScreen(state)
             state.lastCrash?.let { crash ->
-                ShiftDialog(title = "Shift closed unexpectedly last time", onDismiss = { state.lastCrash = null }, width = 760.dp) { focus ->
+                ShiftDialog(title = "Shift TV closed unexpectedly last time", onDismiss = { state.lastCrash = null }, width = 760.dp) { focus ->
                     Text("Sorry about that. If it happens again, a photo of this screen shows what went wrong.", color = QuietText)
                     Text(crash.lines().take(14).joinToString("\n"), color = Color.White, style = MaterialTheme.typography.labelSmall)
                     DialogButton("OK", Modifier.focusRequesterIf(focus, true)) { state.lastCrash = null }
@@ -673,7 +673,7 @@ private fun AdvancedScreen(state: ShiftState) {
     val entries = listOf("shift", "tv", "custom", "network", "data", "perms", "testing")
     val requesters = remember { entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     val title = when (page) {
-        "custom" -> "Customization"; "tabs" -> "Tabs"; "home" -> "Home button"; "fit" -> "Screen fit"; "saver" -> "Screensaver"; "tv" -> "About this TV"; "shift" -> "About Shift"
+        "custom" -> "Customization"; "tabs" -> "Tabs"; "home" -> "Home button"; "fit" -> "Screen fit"; "saver" -> "Screensaver"; "tv" -> "About this TV"; "shift" -> "About Shift TV"
         "perms" -> "Permissions"; "testing" -> "Testing"; else -> "Advanced settings"
     }
     Box(Modifier.fillMaxSize().trapFocus().background(Color(0xF7101418)).padding(horizontal = 64.dp, vertical = 32.dp)) {
@@ -690,7 +690,7 @@ private fun AdvancedScreen(state: ShiftState) {
             }
             when (page) {
                 "menu" -> {
-                    MenuEntry("About Shift", "Version, license, and the projects and services Shift uses", Modifier.focusRequester(requesters.getValue("shift"))) { open("shift") }
+                    MenuEntry("About Shift TV", "Version, license, and the projects and services Shift TV uses", Modifier.focusRequester(requesters.getValue("shift"))) { open("shift") }
                     MenuEntry("About this TV", "Model, software versions, memory and storage", Modifier.focusRequester(requesters.getValue("tv"))) { open("tv") }
                     MenuEntry("Customization", "Home button, and which tabs show", Modifier.focusRequester(requesters.getValue("custom"))) { open("custom") }
                     MenuEntry("Data and storage", "Saved lists, guides and pictures for Live TV, Music and Games; clear and limits", Modifier.focusRequester(requesters.getValue("data"))) {
@@ -699,14 +699,14 @@ private fun AdvancedScreen(state: ShiftState) {
                     MenuEntry("Network", "Connection, speed test, firewall and each app's data use", Modifier.focusRequester(requesters.getValue("network"))) {
                         state.advancedEntry = "network"; state.advancedOpen = false; state.networkOpen = true
                     }
-                    MenuEntry("Permissions", "What Shift is allowed to do, and one-press setup", Modifier.focusRequester(requesters.getValue("perms"))) { open("perms") }
+                    MenuEntry("Permissions", "What Shift TV is allowed to do, and one-press setup", Modifier.focusRequester(requesters.getValue("perms"))) { open("perms") }
                     MenuEntry("Testing", "Remote button test", Modifier.focusRequester(requesters.getValue("testing"))) { open("testing") }
                 }
                 "custom" -> {
-                    MenuEntry("Home button", if (HomeTakeover.wanted(context) && HomeTakeover.helperOn(context)) "Opens Shift" else "Opens Fire TV home", Modifier.focusRequesterIf(first, true)) { page = "home" }
+                    MenuEntry("Home button", if (HomeTakeover.wanted(context) && HomeTakeover.helperOn(context)) "Opens Shift TV" else "Opens Fire TV home", Modifier.focusRequesterIf(first, true)) { page = "home" }
                     MenuEntry("Tabs", "${Section.entries.size - 1 - state.hiddenTabs.size} of ${Section.entries.size - 1} shown") { page = "tabs" }
-                    MenuEntry("Screensaver", when (Screensaver.current(context)) { "shift" -> "Shift"; "off" -> "Off"; else -> "Fire TV" }) { page = "saver" }
-                    MenuEntry("Screen fit", "Edges cut off? Move Shift in from the sides") { page = "fit" }
+                    MenuEntry("Screensaver", when (Screensaver.current(context)) { "shift" -> "Shift TV"; "off" -> "Off"; else -> "Fire TV" }) { page = "saver" }
+                    MenuEntry("Screen fit", "Edges cut off? Move Shift TV in from the sides") { page = "fit" }
                 }
                 "tabs" -> {
                     Text("Hide what you don't use. Hidden tabs keep their settings and come back as they were. Home always shows.", color = QuietText)
@@ -718,7 +718,7 @@ private fun AdvancedScreen(state: ShiftState) {
                 "home" -> HomeButtonPage(first)
                 "saver" -> ScreensaverPage(first)
                 "fit" -> {
-                    Text("Some TVs crop the picture's edges. Move Shift in until the white frame below sits fully on screen. (Fire TV's own Display settings \u2192 Calibrate display does the same for every app.)", color = QuietText)
+                    Text("Some TVs crop the picture's edges. Move Shift TV in until the white frame below sits fully on screen. (Fire TV's own Display settings \u2192 Calibrate display does the same for every app.)", color = QuietText)
                     InfoLine("Side margin", "${state.screenMargin}")
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         DialogButton("Move in", Modifier.width(180.dp).focusRequesterIf(first, true)) { state.changeScreenMargin(state.screenMargin + 8) }
@@ -740,7 +740,7 @@ private fun AdvancedScreen(state: ShiftState) {
                 }
                 "testing" -> {
                     Text("Remote button test", color = Accent, style = MaterialTheme.typography.titleMedium)
-                    Text("Press any button on the remote or a controller. If it reaches Shift, it shows here.", color = QuietText)
+                    Text("Press any button on the remote or a controller. If it reaches Shift TV, it shows here.", color = QuietText)
                     Box(Modifier.focusRequesterIf(first, true).focusable())
                     Text(state.lastKey?.let { "Last button: $it" } ?: "Waiting for a button\u2026", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 }
@@ -839,12 +839,12 @@ private fun AboutShift(context: android.content.Context, first: androidx.compose
         "Free TV channels and guides" to "Pluto TV, Samsung TV Plus, Plex, Roku and others via community lists (i.mjh.nz, BuddyChewChew, Free-TV)",
         "Updates" to "GitHub releases of this project",
     ).forEach { (k, v) -> InfoLine(k, v) }
-    Text("Remove Shift", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-    DialogButton("Uninstall Shift") { confirmUninstall = true }
+    Text("Remove Shift TV", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+    DialogButton("Uninstall Shift TV") { confirmUninstall = true }
     if (confirmUninstall) {
-        ShiftDialog(title = "Uninstall Shift?", onDismiss = { confirmUninstall = false }) { focus ->
+        ShiftDialog(title = "Uninstall Shift TV?", onDismiss = { confirmUninstall = false }) { focus ->
             Text(
-                "Fire TV's own home screen comes back. Shift's profiles, layouts and settings are deleted. " +
+                "Fire TV's own home screen comes back. Shift TV's profiles, layouts and settings are deleted. " +
                     "Apps you installed stay. Anything turned off during the privacy cleanup stays off until you run the restore script.",
                 color = QuietText,
             )
@@ -885,15 +885,15 @@ private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
             }
         }.start()
     }
-    Text("Fire TV doesn't let you choose a different home screen, so Shift uses a small accessibility helper: whenever Fire TV's home comes up \u2014 the Home button, turning the TV on, leaving an app \u2014 Shift opens instead. The helper only sees which app is in front, never what's on screen.", color = QuietText)
-    InfoLine("Home button opens", if (active) "Shift" else "Fire TV home")
+    Text("Fire TV doesn't let you choose a different home screen, so Shift TV uses a small accessibility helper: whenever Fire TV's home comes up \u2014 the Home button, turning the TV on, leaving an app \u2014 Shift TV opens instead. The helper only sees which app is in front, never what's on screen.", color = QuietText)
+    InfoLine("Home button opens", if (active) "Shift TV" else "Fire TV home")
     DialogButton(
-        when { busy -> "Working\u2026"; active -> "Let Fire TV home come back"; else -> "Make the Home button open Shift" },
+        when { busy -> "Working\u2026"; active -> "Let Fire TV home come back"; else -> "Make the Home button open Shift TV" },
         Modifier.focusRequesterIf(first, true),
     ) { switch(!active) }
     if (active) DialogButton("Open Fire TV home once") { HomeTakeover.openFireTvHome(context) }
     message?.let { Text(it, color = Accent) }
-    Text("You may see Fire TV's home flash for a moment before Shift appears. Fire TV settings, profiles and Alexa still work as usual.", color = QuietText, style = MaterialTheme.typography.labelMedium)
+    Text("You may see Fire TV's home flash for a moment before Shift TV appears. Fire TV settings, profiles and Alexa still work as usual.", color = QuietText, style = MaterialTheme.typography.labelMedium)
     if (settingUp) OnePressSetupDialog { ok -> settingUp = false; if (ok) switch(true) }
 }
 
@@ -917,9 +917,9 @@ private fun ScreensaverPage(first: androidx.compose.ui.focus.FocusRequester) {
             }
         }.start()
     }
-    Text("When the TV sits idle, Shift's screensaver shows artwork from your Plex server or movies, the time, and what's playing, moving slowly so nothing burns in. It starts after the idle time set in Fire TV's own Display settings.", color = QuietText)
-    InfoLine("Now using", when (current) { "shift" -> "Shift"; "off" -> "None (the screen stays as is until the TV sleeps)"; else -> "Fire TV's screensaver" })
-    DialogButton(if (busy) "Working\u2026" else "Use Shift's screensaver", Modifier.focusRequesterIf(first, true)) { choose("shift") }
+    Text("When the TV sits idle, Shift TV's screensaver shows artwork from your Plex server or movies, the time, and what's playing, moving slowly so nothing burns in. It starts after the idle time set in Fire TV's own Display settings.", color = QuietText)
+    InfoLine("Now using", when (current) { "shift" -> "Shift TV"; "off" -> "None (the screen stays as is until the TV sleeps)"; else -> "Fire TV's screensaver" })
+    DialogButton(if (busy) "Working\u2026" else "Use Shift TV's screensaver", Modifier.focusRequesterIf(first, true)) { choose("shift") }
     DialogButton("Use Fire TV's screensaver") { choose("firetv") }
     DialogButton("No screensaver") { choose("off") }
     if (current == "shift") DialogButton("Preview") { Thread { Screensaver.preview(context) }.start() }

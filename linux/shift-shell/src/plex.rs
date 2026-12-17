@@ -10,7 +10,7 @@ use crate::{
 pub struct Plex;
 pub static PLEX: Plex = Plex;
 
-const PRODUCT: &str = "Shift";
+const PRODUCT: &str = "Shift TV";
 
 fn client_id() -> String {
     media::get("plex_client_id").unwrap_or_else(|| {
@@ -40,7 +40,7 @@ fn request(method: &str, url: &str, tok: Option<&str>, timeout: u32) -> Option<S
         ("X-Plex-Client-Identifier", &id),
         ("X-Plex-Platform", "Linux"),
         ("X-Plex-Device", "PC"),
-        ("X-Plex-Device-Name", "Shift"),
+        ("X-Plex-Device-Name", "Shift TV"),
     ];
     if let Some(t) = tok {
         h.push(("X-Plex-Token", t));

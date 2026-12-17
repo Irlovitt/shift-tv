@@ -26,7 +26,7 @@ class Jellyfin(override val id: String, override val label: String) : MediaServe
     override fun disconnect(c: Context) { prefs(c).edit().clear().apply(); tokenCache = null }
 
     private fun authHeader(c: Context, tok: String? = token(c)) =
-        "MediaBrowser Client=\"Shift\", Device=\"Fire TV\", DeviceId=\"${Plex.clientId(c)}\", Version=\"${Updater.installedVersionCode(c)}\"" +
+        "MediaBrowser Client=\"Shift TV\", Device=\"Fire TV\", DeviceId=\"${Plex.clientId(c)}\", Version=\"${Updater.installedVersionCode(c)}\"" +
             (tok?.let { ", Token=\"$it\"" } ?: "")
 
     private fun call(c: Context, base: String, path: String, method: String = "GET", body: JSONObject? = null, tok: String? = token(c), timeout: Int = 15_000): String? = runCatching {

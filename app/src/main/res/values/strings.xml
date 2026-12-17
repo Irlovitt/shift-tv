@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Shift</string>
-    <string name="home_watcher_description">Opens Shift when the Home button is pressed or the TV starts. Shift only sees which app comes to the front, never what is on screen.</string>
+    <string name="app_name">Shift TV</string>
+    <string name="home_watcher_description">Opens Shift TV when the Home button is pressed or the TV starts. Shift TV only sees which app comes to the front, never what is on screen.</string>
 </resources>

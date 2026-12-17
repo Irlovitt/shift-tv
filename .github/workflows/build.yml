@@ -55,9 +55,9 @@ jobs:
           tag_name: latest
           name: Latest build
           prerelease: true
-          # Shift's updater reads the versionCode line to know whether this build is newer.
+          # Shift TV's updater reads the versionCode line to know whether this build is newer.
           body: |
-            Newest Shift build from main. Install shift.apk.
+            Newest Shift TV build from main. Install shift.apk.
             versionCode: ${{ github.run_number }}
           files: shift.apk
 
@@ -67,7 +67,7 @@ jobs:
         with:
           files: shift.apk
 
-  # Shift for Linux PCs: a .deb built from the desktop module, added to the same "latest" release.
+  # Shift TV for Linux PCs: a .deb built from the desktop module, added to the same "latest" release.
   linux:
     runs-on: ubuntu-latest
     needs: build
@@ -95,7 +95,7 @@ jobs:
           tag_name: latest
           files: shift.deb
 
-  # Shift's display server for Linux (Rust).
+  # Shift TV's display server for Linux (Rust).
   display:
     runs-on: ubuntu-latest
     needs: build
@@ -109,7 +109,7 @@ jobs:
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
-      - name: Build the display server and Shift's interface
+      - name: Build the display server and Shift TV's interface
         run: |
           (cd linux/shift-display && cargo build --release --locked)
           (cd linux/shift-shell && cargo build --release --locked)

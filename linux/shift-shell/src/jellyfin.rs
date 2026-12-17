@@ -54,7 +54,7 @@ impl Jellyfin {
             media::set("plex_client_id", Some(&id));
             id
         });
-        let mut a = format!("MediaBrowser Client=\"Shift\", Device=\"Linux PC\", DeviceId=\"{device}\", Version=\"{}\"", crate::updates::installed());
+        let mut a = format!("MediaBrowser Client=\"Shift TV\", Device=\"Linux PC\", DeviceId=\"{device}\", Version=\"{}\"", crate::updates::installed());
         if let Some(t) = tok {
             a += &format!(", Token=\"{t}\"");
         }

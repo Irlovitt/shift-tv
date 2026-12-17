@@ -28,7 +28,7 @@ impl Text {
             std::fs::read(p).ok().and_then(|b| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).ok())
         });
         if font.is_none() {
-            eprintln!("Shift: no font found; install fonts-dejavu or fonts-noto.");
+            eprintln!("Shift TV: no font found; install fonts-dejavu or fonts-noto.");
         }
         Text { font, cache: HashMap::new() }
     }

@@ -162,14 +162,14 @@ fun QuickPanel(state: ShiftState) {
                 state.updateStatsOverlay(!state.statsOverlay)
             }
 
-            SectionLabel("Shift updates")
+            SectionLabel("Shift TV updates")
             val update = state.update
             val progress = state.updateProgress
             var checking by remember { mutableStateOf(false) }
             var updateFailed by remember { mutableStateOf(false) }
             Text(
                 when {
-                    progress != null && progress >= 100 && SelfSetup.isSetUp(context) -> "Installing… Shift will close and reopen by itself in a few seconds."
+                    progress != null && progress >= 100 && SelfSetup.isSetUp(context) -> "Installing… Shift TV will close and reopen by itself in a few seconds."
                     progress != null && progress >= 100 -> "Installing… On the next screen, press Right to reach Update (it can be hard to see), then OK."
                     progress != null -> "Downloading update… $progress%"
                     update != null -> "Build ${update.versionCode} is available (you have ${Updater.installedVersionCode(context)})."
@@ -224,9 +224,9 @@ fun QuickPanel(state: ShiftState) {
     }
 
     if (confirmUninstall) {
-        ShiftDialog(title = "Uninstall Shift?", onDismiss = { confirmUninstall = false }) { focus ->
+        ShiftDialog(title = "Uninstall Shift TV?", onDismiss = { confirmUninstall = false }) { focus ->
             Text(
-                "Fire TV's own home screen comes back. Shift's profiles, layouts and settings are deleted. " +
+                "Fire TV's own home screen comes back. Shift TV's profiles, layouts and settings are deleted. " +
                     "Apps you installed stay. Alexa and anything turned off during the privacy cleanup stay off until you run the restore script.",
                 color = QuietText,
             )

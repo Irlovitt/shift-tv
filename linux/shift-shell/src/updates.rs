@@ -99,15 +99,15 @@ pub fn update() {
 }
 
 fn install() -> Result<(), String> {
-    let dir = install_dir().ok_or("Couldn't find where Shift is installed.")?;
+    let dir = install_dir().ok_or("Couldn't find where Shift TV is installed.")?;
     let probe = dir.join(".shift-write-test");
     if fs::write(&probe, b"").is_err() {
-        return Err(format!("Shift is installed in {}, which it can't change by itself. Run Shift's installer again to update.", dir.display()));
+        return Err(format!("Shift TV is installed in {}, which it can't change by itself. Run Shift TV's installer again to update.", dir.display()));
     }
     let _ = fs::remove_file(&probe);
     let (_, assets) = latest().ok_or("Couldn't reach GitHub. Check the internet connection and try again.")?;
     if assets.len() < FILES.len() {
-        return Err("The latest release doesn't have Shift for Linux in it yet. Try again later.".into());
+        return Err("The latest release doesn't have Shift TV for Linux in it yet. Try again later.".into());
     }
     let total: u64 = assets.iter().map(|a| a.2).sum::<u64>().max(1);
     let mut done = 0u64;
@@ -147,14 +147,14 @@ fn install() -> Result<(), String> {
         let runs = Command::new(&tmp).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
         if !runs {
             let _ = fs::remove_file(&tmp);
-            return Err(format!("The new {name} doesn't run on this PC, so nothing was changed. Shift will try again with the next build."));
+            return Err(format!("The new {name} doesn't run on this PC, so nothing was changed. Shift TV will try again with the next build."));
         }
         done += size;
         staged.push((tmp, dir.join(name)));
     }
     // Swap them in only once both are good.
     for (tmp, dest) in staged {
-        fs::rename(&tmp, &dest).map_err(|_| "Couldn't replace Shift's files.".to_string())?;
+        fs::rename(&tmp, &dest).map_err(|_| "Couldn't replace Shift TV's files.".to_string())?;
     }
     set(State::Done);
     // shift-display starts the new interface a moment after this one closes.

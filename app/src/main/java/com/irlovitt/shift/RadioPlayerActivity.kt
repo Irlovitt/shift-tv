@@ -85,7 +85,7 @@ class RadioPlayerActivity : ComponentActivity() {
                                 }
                                 DialogButton("Stop", Modifier.width(120.dp)) { NowPlaying.stop(this@RadioPlayerActivity); finish() }
                             }
-                            Text("Up / Down: next station  \u00b7  Back: keep listening in Shift", color = QuietText, style = MaterialTheme.typography.labelMedium)
+                            Text("Up / Down: next station  \u00b7  Back: keep listening in Shift TV", color = QuietText, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

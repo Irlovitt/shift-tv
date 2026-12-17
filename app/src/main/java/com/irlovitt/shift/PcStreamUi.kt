@@ -178,7 +178,7 @@ private fun PairDialog(name: String, address: String, onFinished: (Boolean) -> U
             else -> {
                 Text("On your PC, open Sunshine's page (https://localhost:47990), go to PIN, and enter:", color = QuietText)
                 Text(pin, style = MaterialTheme.typography.displayMedium, color = Accent)
-                Text("Name the device Shift. This screen updates by itself once the PC accepts.", color = QuietText)
+                Text("Name the device Shift TV. This screen updates by itself once the PC accepts.", color = QuietText)
                 DialogButton("Cancel", Modifier.focusRequesterIf(focus, true)) { onFinished(false) }
             }
         }

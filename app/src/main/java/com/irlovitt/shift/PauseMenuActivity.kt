@@ -64,7 +64,7 @@ class PauseMenuActivity : ComponentActivity() {
                         if (hasState) DialogButton("Go back to saved progress") { choose(ACTION_LOAD) }
                         if (console != null) DialogButton("Controls") { showControls = true }
                         DialogButton("Restart game") { choose(ACTION_RESTART) }
-                        DialogButton("Quit to Shift") { choose(ACTION_QUIT) }
+                        DialogButton("Quit to Shift TV") { choose(ACTION_QUIT) }
                         Text("In-game saves are kept automatically.", color = QuietText, style = MaterialTheme.typography.labelMedium)
                     }
                 }

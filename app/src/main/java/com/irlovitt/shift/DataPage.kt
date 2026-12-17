@@ -62,7 +62,7 @@ object DataStore {
         Item("Unpacked games", "Zipped games unpacked for play", { c -> listOf(cache(c, "rom"), File(c.cacheDir, "download.zip")) }),
     )
     val other = listOf(
-        Item("Downloaded installers", "Shift updates and app installs", { c -> c.cacheDir.listFiles()?.filter { it.name.endsWith(".apk") }.orEmpty() }),
+        Item("Downloaded installers", "Shift TV updates and app installs", { c -> c.cacheDir.listFiles()?.filter { it.name.endsWith(".apk") }.orEmpty() }),
     )
 
     fun size(c: Context, item: Item): Long = item.files(c).sumOf { f -> if (f.isDirectory) f.walkBottomUp().filter { it.isFile }.sumOf { it.length() } else f.length() }
@@ -107,12 +107,12 @@ fun DataScreen(onClose: () -> Unit) {
                 Text("Data and storage", style = MaterialTheme.typography.displaySmall, color = Color.White, modifier = Modifier.weight(1f))
                 DialogButton("Done", Modifier.width(140.dp).focusRequesterIf(first, true)) { onClose() }
             }
-            Text("Shift saves lists, guides and pictures so tabs open quickly. Clearing one makes Shift fetch a fresh copy next time; useful when something looks out of date or wrong. Your settings, favorites, saves and paired devices are never touched here.", color = QuietText)
+            Text("Shift TV saves lists, guides and pictures so tabs open quickly. Clearing one makes Shift TV fetch a fresh copy next time; useful when something looks out of date or wrong. Your settings, favorites, saves and paired devices are never touched here.", color = QuietText)
 
             Section("Live TV", DataStore.tv, version) { version++; message = it }
             Section("Music", DataStore.music, version) { version++; message = it }
             Section("Games", DataStore.games, version) { version++; message = it }
-            Section("Shift", DataStore.other, version) { version++; message = it }
+            Section("Shift TV", DataStore.other, version) { version++; message = it }
             DialogButton("Emulators: manage downloaded emulators from the Games tab → Emulators") { message = "Open the Games tab and choose Emulators to remove downloaded emulators. Your game saves are kept." }
 
             Text("Settings", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
