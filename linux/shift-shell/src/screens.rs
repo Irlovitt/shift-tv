@@ -532,3 +532,149 @@ impl Screen for Message {
         Flow::Close
     }
 }
+
+/// Plex sign-in (PlexConnectDialog): a code for plex.tv/link, then the server to use.
+#[derive(Default)]
+pub struct PlexConnect {
+    started: bool,
+}
+
+#[derive(Clone)]
+enum PlexStep {
+    Starting,
+    Code(String),
+    Servers(Vec<crate::plex::PlexServer>),
+    Connecting(String),
+    Done(String),
+    Message(String),
+}
+
+static PLEX_STEP: std::sync::Mutex<Option<PlexStep>> = std::sync::Mutex::new(None);
+/// Bumped on every new sign-in, so an abandoned one stops waiting.
+static PLEX_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn plex_step(s: PlexStep) {
+    if let Ok(mut g) = PLEX_STEP.lock() {
+        *g = Some(s);
+    }
+}
+
+impl Screen for PlexConnect {
+    fn build(&mut self) -> Sheet {
+        use std::sync::atomic::Ordering;
+        if !self.started {
+            self.started = true;
+            plex_step(PlexStep::Starting);
+            let generation = PLEX_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+            std::thread::spawn(move || {
+                let Some((pin, code)) = crate::plex::start_sign_in() else {
+                    plex_step(PlexStep::Message("Couldn't reach plex.tv. Check the internet connection.".into()));
+                    return;
+                };
+                plex_step(PlexStep::Code(code));
+                // Codes last about 15 minutes.
+                for _ in 0..450 {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    if PLEX_GEN.load(Ordering::SeqCst) != generation {
+                        return;
+                    }
+                    if crate::plex::check_sign_in(pin) {
+                        plex_step(PlexStep::Servers(crate::plex::servers()));
+                        return;
+                    }
+                }
+                plex_step(PlexStep::Message("The code expired. Close this and try again.".into()));
+            });
+        }
+        let step = PLEX_STEP.lock().ok().and_then(|g| g.clone()).unwrap_or(PlexStep::Starting);
+        let items = match step {
+            PlexStep::Starting => vec![Item::Quiet("Getting a code from plex.tv\u{2026}".into()), button("Cancel", "cancel")],
+            PlexStep::Code(code) => vec![
+                Item::Quiet("On your phone or computer, go to".into()),
+                Item::Big("plex.tv/link".into()),
+                Item::Quiet("and enter this code:".into()),
+                Item::Code(code),
+                Item::Quiet("This screen continues by itself once you've entered it.".into()),
+                button("Cancel", "cancel"),
+            ],
+            PlexStep::Servers(list) => {
+                let mut v = vec![Item::Text(if list.is_empty() { "Signed in, but no Plex servers were found on this account.".into() } else { "Signed in. Choose your server:".into() })];
+                for (i, s) in list.iter().enumerate() {
+                    v.push(Item::Button(s.name.clone(), format!("srv:{i}")));
+                }
+                if list.is_empty() {
+                    v.push(button("OK", "cancel"));
+                }
+                v
+            }
+            PlexStep::Connecting(name) => vec![Item::Quiet(format!("Connecting to {name}\u{2026}"))],
+            PlexStep::Done(name) => vec![Item::Text(format!("Connected to {name}. Its movies and shows appear in Movies, Shows and Home.")), button("OK", "cancel")],
+            PlexStep::Message(m) => vec![Item::Text(m), button("OK", "cancel")],
+        };
+        Sheet { style: Style::Dialog(620.0), title: "Connect Plex".into(), items }
+    }
+
+    fn back(&mut self) -> Flow {
+        PLEX_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Flow::Close
+    }
+
+    fn ok(&mut self, id: &str) -> Flow {
+        if let Some(i) = id.strip_prefix("srv:").and_then(|i| i.parse::<usize>().ok()) {
+            let Some(PlexStep::Servers(list)) = PLEX_STEP.lock().ok().and_then(|g| g.clone()) else { return Flow::Stay };
+            let Some(s) = list.get(i).cloned() else { return Flow::Stay };
+            plex_step(PlexStep::Connecting(s.name.clone()));
+            std::thread::spawn(move || {
+                plex_step(if crate::plex::choose(&s) {
+                    PlexStep::Done(s.name.clone())
+                } else {
+                    PlexStep::Message(format!("Couldn't reach {}. Make sure it's on and Plex Media Server is running.", s.name))
+                });
+            });
+            return Flow::Stay;
+        }
+        self.back()
+    }
+}
+
+/// Set up Movies (MoviesSetup): where movies come from.
+#[derive(Default)]
+pub struct MoviesSetup;
+
+impl Screen for MoviesSetup {
+    fn build(&mut self) -> Sheet {
+        use crate::media::Server;
+        let local = settings::flag("movies_local", true);
+        let mut v = vec![
+            Item::Quiet("Choose where your movies come from. Change it any time with Set up Movies.".into()),
+            Item::Heading("Your movies".into()),
+            button(format!("Movies on USB and this PC (MKV, MP4 and more): {}", on_off(local)), "local"),
+            Item::Heading("Media servers".into()),
+        ];
+        let plex = &crate::plex::PLEX;
+        if plex.connected() {
+            v.push(button(format!("Plex: connected to {} \u{2014} disconnect", plex.name().unwrap_or_else(|| "your server".into())), "plex-off"));
+        } else {
+            v.push(button("Plex: connect", "plex"));
+        }
+        v.push(Item::Note("Network shares, Jellyfin, Emby and Navidrome are coming to Shift for Linux next.".into()));
+        v.push(button("Done  \u{2192}", "done"));
+        Sheet { style: Style::Dialog(720.0), title: "Set up Movies".into(), items: v }
+    }
+
+    fn ok(&mut self, id: &str) -> Flow {
+        use crate::media::Server;
+        match id {
+            "local" => {
+                settings::set_flag("movies_local", !settings::flag("movies_local", true));
+                Flow::Stay
+            }
+            "plex" => Flow::Push(Box::new(PlexConnect::default())),
+            "plex-off" => {
+                crate::plex::PLEX.disconnect();
+                Flow::Stay
+            }
+            _ => Flow::Close,
+        }
+    }
+}

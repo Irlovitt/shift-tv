@@ -342,6 +342,8 @@ pub fn home_rows() -> Vec<Row> {
             rows.push(Row { key: cfg.id.clone(), ..row(cfg.display_title(), 0, false, tiles) });
         }
     }
+    // Your apps stay on top; Continue watching from servers comes and goes below them.
+    rows.extend(server_rows("home"));
     rows
 }
 
@@ -475,7 +477,9 @@ fn stem(p: &Path) -> String {
 /// Movies: video files that aren't TV episodes, as posters by folder.
 pub fn movie_rows() -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
-    for f in media_files("Videos", VIDEO).into_iter().filter(|f| episode(&stem(f)).is_none()) {
+    // "Movies on USB and this PC" can be turned off in Set up Movies.
+    let local = if crate::settings::flag("movies_local", true) { media_files("Videos", VIDEO) } else { vec![] };
+    for f in local.into_iter().filter(|f| episode(&stem(f)).is_none()) {
         let dir = f.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let (name, year) = movie_name(&stem(&f));
         // Fire TV shows "Name (year)" under each poster.
@@ -490,7 +494,21 @@ pub fn movie_rows() -> Vec<Row> {
     for r in &mut rows {
         r.title = format!("{} \u{00b7} {}", r.title, r.tiles.len());
     }
+    rows.extend(server_rows("movie"));
     rows
+}
+
+/// Rows from connected media servers (PlexRows), as poster rows; empty while they load.
+pub fn server_rows(what: &str) -> Vec<Row> {
+    crate::media::rows(what)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| {
+            let square = r.items.iter().any(|i| matches!(i.kind.as_str(), "artist" | "album" | "track"));
+            let tiles = r.items.into_iter().map(|i| (i.title.clone(), i.subtitle.clone(), Act::Media(i))).collect();
+            row(r.title, if square { 2 } else { 1 }, true, tiles)
+        })
+        .collect()
 }
 
 /// Shows: one poster per show, as on Fire TV; choosing one plays its first episode for now.
@@ -505,7 +523,7 @@ pub fn show_rows() -> Vec<Row> {
         }
     }
     if shows.is_empty() {
-        return vec![];
+        return server_rows("show");
     }
     shows.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
     let n = shows.len();
@@ -518,7 +536,9 @@ pub fn show_rows() -> Vec<Row> {
             (name, sub, Act::Play(eps[0].2.to_string_lossy().to_string()))
         })
         .collect();
-    vec![row(format!("On USB and this PC \u{00b7} {n} shows"), 1, true, tiles)]
+    let mut rows = vec![row(format!("On USB and this PC \u{00b7} {n} shows"), 1, true, tiles)];
+    rows.extend(server_rows("show"));
+    rows
 }
 
 /// Music: songs by folder (album).
@@ -729,7 +749,7 @@ pub fn act(a: &Act) {
             }
             detach(Command::new("sh").arg("-c").arg(cmd.trim()));
         }
-        Act::Folder(_) => {}
+        Act::Folder(_) | Act::Media(_) => {}
         Act::Play(path) => {
             let title = Path::new(path).file_stem().map(|s| crate::data::clean_name(&s.to_string_lossy())).unwrap_or_default();
             crate::player::play(crate::player::Play::file(path, &title));

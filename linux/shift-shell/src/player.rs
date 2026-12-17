@@ -16,7 +16,7 @@ use std::{
 use crate::{settings, shiftapp::Json};
 
 /// Something a server wants to hear about playback (MediaServer's reportProgress and markWatched).
-pub trait Report: Send {
+pub trait Report: Send + Sync {
     /// Position and length in milliseconds; state "playing", "paused" or "stopped".
     fn progress(&self, pos_ms: u64, dur_ms: u64, state: &str);
     fn watched(&self);
@@ -32,12 +32,14 @@ pub struct Play {
     pub fallback: Option<String>,
     /// Subtitle files kept by the server.
     pub subtitles: Vec<String>,
-    pub report: Option<Box<dyn Report>>,
+    pub report: Option<std::sync::Arc<dyn Report>>,
+    /// Keep Shift's own resume point and watched mark (files on this PC; servers keep their own).
+    pub remember: bool,
 }
 
 impl Play {
     pub fn file(path: &str, title: &str) -> Self {
-        Play { url: path.into(), title: title.into(), start_ms: None, fallback: None, subtitles: vec![], report: None }
+        Play { url: path.into(), title: title.into(), start_ms: None, fallback: None, subtitles: vec![], report: None, remember: true }
     }
 }
 
@@ -102,7 +104,23 @@ fn run(p: Play) {
         }
         *g = true;
     }
-    let result = session(&p);
+    // A file the PC can't play: once, the server's converted stream instead, from the same point.
+    let result = match session(&p) {
+        Err(Failed::Unplayable(at)) if p.fallback.is_some() => session(&Play {
+            url: p.fallback.clone().unwrap_or_default(),
+            title: p.title.clone(),
+            start_ms: Some(at),
+            fallback: None,
+            subtitles: p.subtitles.clone(),
+            report: p.report.clone(),
+            remember: p.remember,
+        }),
+        r => r,
+    }
+    .map_err(|f| match f {
+        Failed::Unplayable(_) => "This video couldn't be played on this PC.".to_string(),
+        Failed::Other(m) => m,
+    });
     if let Ok(mut g) = PLAYING.lock() {
         *g = false;
     }
@@ -113,11 +131,17 @@ fn run(p: Play) {
     }
 }
 
-fn session(p: &Play) -> Result<(), String> {
+enum Failed {
+    /// mpv couldn't play it; how far it had got, in ms.
+    Unplayable(u64),
+    Other(String),
+}
+
+fn session(p: &Play) -> Result<(), Failed> {
     let (lua, conf) = player_files();
     let sock = runtime_dir().join("shift-mpv.sock");
     let _ = std::fs::remove_file(&sock);
-    let start = p.start_ms.unwrap_or_else(|| resume_at(&p.url));
+    let start = p.start_ms.unwrap_or_else(|| if p.remember { resume_at(&p.url) } else { 0 });
     let mut cmd = Command::new("mpv");
     cmd.args([
         "--fs",
@@ -130,7 +154,9 @@ fn session(p: &Play) -> Result<(), String> {
         "--input-builtin-bindings=no",
         "--sub-auto=fuzzy",
         "--no-terminal",
-        "--idle=no",
+        // Starts empty and quits after the video: the address arrives over the control socket, so a
+        // server's sign-in token in it never shows in the PC's process list.
+        "--idle=once",
     ])
     .arg(format!("--input-conf={}", conf.display()))
     .arg(format!("--script={}", lua.display()))
@@ -145,11 +171,8 @@ fn session(p: &Play) -> Result<(), String> {
     if let Some(l) = settings::get("pref_sub").filter(|l| !l.is_empty()) {
         cmd.arg(format!("--slang={l}"));
     }
-    for s in &p.subtitles {
-        cmd.arg(format!("--sub-file={s}"));
-    }
-    cmd.arg("--").arg(&p.url).stdout(Stdio::null()).stderr(Stdio::null());
-    let mut child = cmd.spawn().map_err(|_| "Videos need mpv, which isn't installed on this PC.".to_string())?;
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = cmd.spawn().map_err(|_| Failed::Other("Videos need mpv, which isn't installed on this PC.".into()))?;
 
     // mpv's control socket appears a moment after it starts.
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -164,18 +187,18 @@ fn session(p: &Play) -> Result<(), String> {
     };
     let Some(mut stream) = stream else {
         let _ = child.wait();
-        return Err("The player didn't start.".into());
+        return Err(Failed::Other("The player didn't start.".into()));
     };
     for (i, prop) in ["time-pos", "duration", "pause"].iter().enumerate() {
         let _ = writeln!(stream, r#"{{"command":["observe_property",{},"{prop}"]}}"#, i + 1);
     }
+    let _ = writeln!(stream, r#"{{"command":["loadfile",{}]}}"#, json_str(&p.url));
     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-    let mut writer = stream.try_clone().map_err(|_| "The player didn't start.".to_string())?;
+    let mut writer = stream.try_clone().map_err(|_| Failed::Other("The player didn't start.".into()))?;
     let mut reader = BufReader::new(stream);
 
     let (mut pos, mut dur, mut paused) = (0f64, 0f64, false);
     let mut started = false;
-    let mut tried_fallback = false;
     let mut failed = false;
     let mut last_report = Instant::now();
     let mut line = String::new();
@@ -210,19 +233,16 @@ fn session(p: &Play) -> Result<(), String> {
                         }
                     }
                 }
+                // The server's subtitle files, once the video is open.
+                Some("file-loaded") => {
+                    for s in &p.subtitles {
+                        let _ = writeln!(writer, r#"{{"command":["sub-add",{},"auto"]}}"#, json_str(s));
+                    }
+                }
                 Some("end-file") => {
                     if j.get("reason").and_then(Json::str) == Some("error") {
-                        // The PC can't play the file as it is: ask the server to convert it, once.
-                        match (&p.fallback, tried_fallback) {
-                            (Some(fb), false) => {
-                                tried_fallback = true;
-                                let at = format!("{:.3}", pos.max(start as f64 / 1000.0));
-                                let _ = writeln!(writer, r#"{{"command":["set_property","start","{at}"]}}"#);
-                                let _ = writeln!(writer, r#"{{"command":["loadfile",{}]}}"#, json_str(fb));
-                                continue;
-                            }
-                            _ => failed = true,
-                        }
+                        // The PC can't play the file as it is (the server's conversion is tried next).
+                        failed = true;
                     }
                 }
                 _ => {}
@@ -241,15 +261,17 @@ fn session(p: &Play) -> Result<(), String> {
     let _ = child.wait();
     let _ = std::fs::remove_file(&sock);
 
-    if failed && !started {
-        return Err("This video couldn't be played on this PC.".into());
+    if failed && pos < 5.0 {
+        return Err(Failed::Unplayable(((pos * 1000.0) as u64).max(start)));
     }
     // Near the end counts as watched (2 minutes, as on Fire TV).
     let (pos_ms, dur_ms) = ((pos * 1000.0) as u64, (dur * 1000.0) as u64);
     let done = dur_ms > 0 && pos_ms + 120_000 > dur_ms;
-    save_resume(&p.url, if done || pos_ms < 10_000 { 0 } else { pos_ms });
-    if done {
-        crate::data::set_watched(&p.url, true);
+    if p.remember {
+        save_resume(&p.url, if done || pos_ms < 10_000 { 0 } else { pos_ms });
+        if done {
+            crate::data::set_watched(&p.url, true);
+        }
     }
     if let Some(r) = &p.report {
         r.progress(pos_ms, dur_ms, "stopped");

@@ -2,14 +2,18 @@
 //! shift-display, which shows it whenever Home is pressed. Apps and players open full screen in front.
 
 mod advanced;
+mod art;
 mod controllers;
 mod crypto;
 mod data;
 mod editor;
 mod firewall;
 mod layout;
+mod media;
+mod net;
 mod network;
 mod player;
+mod plex;
 mod screens;
 mod settings;
 mod sheet;
@@ -18,6 +22,7 @@ mod updates;
 mod shiftapp;
 
 use std::{cell::RefCell, rc::Rc};
+use media::Server as _;
 
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -47,6 +52,8 @@ pub enum Act {
     App(data::AppRef),
     Folder(data::FolderRef),
     Play(String),
+    /// Something on a media server: a movie, show, season, episode, artist or album.
+    Media(media::Item),
 }
 
 pub struct Row {
@@ -81,6 +88,8 @@ enum Focus {
     Moving(usize, usize),
     /// A tile inside the open folder.
     Folder(usize),
+    /// A button on a movie or episode's details page.
+    Details(usize),
 }
 
 struct State {
@@ -98,9 +107,23 @@ struct State {
     folder_back: Focus,
     /// The name being typed in Rename folder.
     edit: String,
+    /// A movie or episode's details page, and the tile it came from.
+    details: Option<(media::Item, Focus)>,
+}
+
+thread_local! {
+    /// Shows, seasons and artists being browsed (PlexBrowse), each with the tile it came from.
+    static BROWSE: RefCell<Vec<(media::Item, Focus)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn browsing() -> Option<media::Item> {
+    BROWSE.with(|b| b.borrow().last().map(|x| x.0.clone()))
 }
 
 fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
+    if let Some(item) = browsing() {
+        return (data::server_rows(&format!("children:{}:{}", item.server, item.key)), "Loading\u{2026}");
+    }
     match tab {
         0 => (data::home_rows(), "No Shift apps yet. Only apps made for the TV and packaged for Shift appear here."),
         1 => (data::movie_rows(), "Nothing here yet? Put movies in your Videos folder or on a USB drive."),
@@ -146,6 +169,11 @@ fn art(path: &Option<std::path::PathBuf>) -> Option<slint::Image> {
 fn tile_model(label: &str, sub: &str, act: &Act) -> Tile {
     let (img, banner) = match act {
         Act::App(app) => (art(&app.art), app.banner),
+        Act::Media(i) => {
+            let square = matches!(i.kind.as_str(), "artist" | "album" | "track");
+            let url = media::of(&i.server).image(i.thumb.as_deref(), if square { 300 } else { 260 }, if square { 300 } else { 390 });
+            (url.and_then(|u| art::get(&u)).and_then(|p| art(&Some(p))), false)
+        }
         _ => (None, false),
     };
     let previews: Vec<slint::Image> = match act {
@@ -159,6 +187,11 @@ fn tile_model(label: &str, sub: &str, act: &Act) -> Tile {
         art: img.unwrap_or_default(),
         banner,
         folder: matches!(act, Act::Folder(_)),
+        // Partly watched: a progress bar along the bottom.
+        progress: match act {
+            Act::Media(i) if i.offset_ms > 0 && i.duration_ms > 0 => i.offset_ms as f32 / i.duration_ms as f32,
+            _ => 0.0,
+        },
         previews: ModelRc::new(VecModel::from(previews)),
     }
 }
@@ -225,7 +258,11 @@ fn pick_items() -> Vec<String> {
 
 /// The button above a tab's rows, and the note beside it, as on Fire TV.
 fn header_for(tab: usize) -> (String, &'static str) {
+    if browsing().is_some() {
+        return ("Back".into(), "");
+    }
     match tab {
+        2 if !plex::PLEX.connected() => ("Connect Plex".into(), "Shows from your Plex server appear here once it's connected."),
         1 => ("Set up Movies".into(), "Movies from Plex, Jellyfin, Emby, USB, this PC and your network shares."),
         // AppsSection: a Hidden apps button when any are hidden.
         6 => {
@@ -238,7 +275,11 @@ fn header_for(tab: usize) -> (String, &'static str) {
 
 /// Row heights, matching the Fire TV layout (title, 14dp padding, tile and label, 14dp, 8dp gap).
 fn row_height(r: &Row) -> f32 {
-    let tile = if r.kind == 1 { 233.0 } else { 140.5 };
+    let tile = match r.kind {
+        1 => 233.0,
+        2 => 188.0,
+        _ => 140.5,
+    };
     if r.title.is_empty() {
         // A grid row (Apps tab): 16dp between rows.
         return tile + 16.0;
@@ -252,7 +293,9 @@ fn rows_top(st: &State, message_shown: bool) -> f32 {
     if st.tab == 0 && layout::load().banner_on {
         y += 200.0 + 20.0;
     }
-    if !header_for(st.tab).0.is_empty() {
+    if browsing().is_some() {
+        y += 104.0 + 16.0;
+    } else if !header_for(st.tab).0.is_empty() {
         y += 40.0 + 16.0;
     }
     if message_shown {
@@ -297,6 +340,9 @@ fn render(ui: &Shell, st: &State, message: &str) {
     let (hb, hn) = header_for(st.tab);
     ui.set_header_button(hb.as_str().into());
     ui.set_header_note(hn.into());
+    let b = browsing();
+    ui.set_browse_title(b.as_ref().map(|i| i.title.clone()).unwrap_or_default().into());
+    ui.set_browse_summary(b.and_then(|i| i.summary).unwrap_or_default().into());
     ui.set_banner(st.tab == 0 && layout::load().banner_on);
     set_stats(ui);
     update_focus(ui, st);
@@ -362,6 +408,37 @@ fn update_focus(ui: &Shell, st: &State) {
         None => ui.set_folder_open(false),
     }
     ui.set_header_selected(st.focus == Focus::Header);
+    // PlexDetails.
+    match (&st.details, st.focus) {
+        (Some((item, _)), Focus::Details(sel)) => {
+            ui.set_details_open(true);
+            ui.set_details_parent(item.grandparent_title.clone().unwrap_or_default().into());
+            ui.set_details_title(item.title.as_str().into());
+            let mut meta: Vec<String> = Vec::new();
+            if item.kind == "episode" {
+                meta.push(item.subtitle.clone());
+            }
+            meta.extend(item.year.clone());
+            if item.duration_ms > 0 {
+                meta.push(format!("{} min", item.duration_ms / 60_000));
+            }
+            if item.watched {
+                meta.push("Watched".into());
+            }
+            ui.set_details_meta(meta.join("  \u{b7}  ").into());
+            ui.set_details_summary(item.summary.clone().unwrap_or_default().into());
+            let srv = media::of(&item.server);
+            ui.set_details_from(format!("From {}", srv.name().unwrap_or_else(|| srv.label().into())).into());
+            let img = srv.image(item.thumb.as_deref(), 400, 600).and_then(|u| art::get(&u)).and_then(|p| art(&Some(p)));
+            ui.set_details_has_art(img.is_some());
+            ui.set_details_art(img.unwrap_or_default());
+            let buttons = details_buttons(item);
+            ui.set_details_widths(ModelRc::new(VecModel::from(buttons.iter().map(|b| b.1).collect::<Vec<_>>())));
+            ui.set_details_buttons(ModelRc::new(VecModel::from(buttons.into_iter().map(|b| SharedString::from(b.0)).collect::<Vec<_>>())));
+            ui.set_details_sel(sel as i32);
+        }
+        _ => ui.set_details_open(false),
+    }
     // Home's banner describes the highlighted tile, like on Fire TV.
     match (shown, tile_at(st, shown)) {
         (Focus::Rows(..) | Focus::Moving(..), Some(Act::App(a))) if st.tab == 0 => {
@@ -375,6 +452,11 @@ fn update_focus(ui: &Shell, st: &State) {
         (Focus::Rows(..) | Focus::Moving(..), Some(Act::Folder(f))) if st.tab == 0 => {
             ui.set_banner_title(f.name.as_str().into());
             ui.set_banner_sub(format!("{} apps", f.apps.len()).into());
+            ui.set_banner_has_art(false);
+        }
+        (Focus::Rows(..), Some(Act::Media(i))) if st.tab == 0 => {
+            ui.set_banner_title(i.title.as_str().into());
+            ui.set_banner_sub(i.subtitle.as_str().into());
             ui.set_banner_has_art(false);
         }
         (Focus::Rows(..) | Focus::Moving(..), Some(Act::Window(_))) if st.tab == 0 => {
@@ -417,6 +499,26 @@ fn update_focus(ui: &Shell, st: &State) {
 }
 
 /// "Stats on screen": the corner readout, when it's on.
+/// Server rows or posters arrived: draw them. True if it redrew.
+fn fresh(ui: &Shell, st: &mut State) -> bool {
+    let new = media::DIRTY.swap(false, std::sync::atomic::Ordering::SeqCst) | art::DIRTY.swap(false, std::sync::atomic::Ordering::SeqCst);
+    if !new || matches!(st.focus, Focus::Moving(..) | Focus::Folder(_)) {
+        return false;
+    }
+    let (rows, msg) = rows_for(st.tab);
+    st.rows = rows;
+    if let Focus::Rows(r, c) = st.focus {
+        st.focus = if st.rows.is_empty() {
+            Focus::Top(top_of(st.tab))
+        } else {
+            let r = r.min(st.rows.len() - 1);
+            Focus::Rows(r, c.min(st.rows[r].tiles.len().saturating_sub(1)))
+        };
+    }
+    render(ui, st, msg);
+    true
+}
+
 fn set_stats(ui: &Shell) {
     let lines: Vec<SharedString> = if settings::flag("stats_overlay", false) { data::overlay_lines().into_iter().map(SharedString::from).collect() } else { vec![] };
     ui.set_stats(ModelRc::new(VecModel::from(lines)));
@@ -454,6 +556,44 @@ fn apply(st: &mut State, flow: sheet::Flow) {
     }
 }
 
+/// A details page's buttons and widths: Resume and Start over, or Play; then Back.
+fn details_buttons(item: &media::Item) -> Vec<(String, f32)> {
+    let mut v = if item.offset_ms > 0 {
+        vec![(format!("Resume ({} min in)", item.offset_ms / 60_000), 260.0), ("Start over".to_string(), 180.0)]
+    } else {
+        vec![("Play".to_string(), 200.0)]
+    };
+    v.push(("Back".into(), 140.0));
+    // They share the space beside the poster (64dp margins, 280dp poster, 36dp gap), shrinking to fit.
+    let room = sheet::SCREEN_W.with(|w| w.get()) - 64.0 * 2.0 - 280.0 - 36.0 - 12.0 * (v.len() as f32 - 1.0);
+    let total: f32 = v.iter().map(|b| b.1).sum();
+    if total > room && room > 0.0 {
+        for b in &mut v {
+            b.1 *= room / total;
+        }
+    }
+    v
+}
+
+/// Opens a server item the right way (PlexOpen): shows, seasons and artists browse, movies and
+/// episodes get a details page, albums play.
+fn open_media(st: &mut State, item: media::Item, from: Focus) -> Focus {
+    match item.kind.as_str() {
+        "show" | "season" | "artist" => {
+            BROWSE.with(|b| b.borrow_mut().push((item, from)));
+            Focus::Header
+        }
+        "album" => {
+            media::play_album(&item);
+            from
+        }
+        _ => {
+            st.details = Some((item, from));
+            Focus::Details(0)
+        }
+    }
+}
+
 /// Typed text Shift accepts in a name: no control keys or the keyboard's special keys.
 fn typed(s: &str) -> Option<&str> {
     (!s.is_empty() && s.chars().all(|c| !c.is_control() && !('\u{e000}'..='\u{f8ff}').contains(&c))).then_some(s)
@@ -480,6 +620,7 @@ fn main() -> Result<(), slint::PlatformError> {
         folder: None,
         folder_back: Focus::Top(1),
         edit: String::new(),
+        details: None,
     }));
     // Look for a newer Shift once at startup, as Fire TV does (only GitHub is contacted).
     updates::check();
@@ -542,6 +683,22 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             (Focus::Top(i), "ok") if i > 0 && i < gear && !st.rows.is_empty() => Focus::Rows(0, 0),
             (Focus::Top(_), _) => focus,
+            // Browsing: Back (the button or the key) goes back a level, to the tile it came from.
+            (Focus::Header | Focus::Rows(..), "back") | (Focus::Header, "ok") if browsing().is_some() => {
+                reload = true;
+                BROWSE.with(|b| b.borrow_mut().pop()).map(|x| x.1).unwrap_or(Focus::Top(top_of(st.tab)))
+            }
+            (Focus::Header, "up") if browsing().is_some() => focus,
+            (Focus::Header, "ok") if st.tab == 1 => {
+                st.before_sheet = focus;
+                open(st, Box::new(screens::MoviesSetup::default()));
+                Focus::Sheet
+            }
+            (Focus::Header, "ok") if st.tab == 2 && !plex::PLEX.connected() => {
+                st.before_sheet = focus;
+                open(st, Box::new(screens::PlexConnect::default()));
+                Focus::Sheet
+            }
             (Focus::Header, "up") | (Focus::Header, "back") => Focus::Top(top_of(st.tab)),
             (Focus::Header, "down") if !st.rows.is_empty() => Focus::Rows(0, 0),
             (Focus::Header, "ok") if st.tab == 6 => Focus::Hidden(0),
@@ -700,6 +857,25 @@ fn main() -> Result<(), slint::PlatformError> {
             (Focus::Rows(r, c), "up") => Focus::Rows(r - 1, c.min(st.rows[r - 1].tiles.len().saturating_sub(1))),
             (Focus::Rows(r, c), "down") if r + 1 < st.rows.len() => Focus::Rows(r + 1, c.min(st.rows[r + 1].tiles.len().saturating_sub(1))),
             (Focus::Rows(_, _), "back") => Focus::Top(top_of(st.tab)),
+            // The details page: Resume / Start over / Play, and Back.
+            (Focus::Details(i), "left") => Focus::Details(i.saturating_sub(1)),
+            (Focus::Details(i), "right") => Focus::Details((i + 1).min(st.details.as_ref().map(|d| details_buttons(&d.0).len() - 1).unwrap_or(0))),
+            (Focus::Details(_), "back") => st.details.take().map(|d| d.1).unwrap_or(Focus::Top(top_of(st.tab))),
+            (Focus::Details(i), "ok") => {
+                let (item, from) = st.details.take().expect("open");
+                let n = details_buttons(&item).len();
+                if i + 1 < n {
+                    // With a resume point: Resume, then Start over.
+                    media::play(&item, item.offset_ms > 0 && i == 1);
+                }
+                from
+            }
+            (Focus::Details(_), _) => focus,
+            (Focus::Rows(_, _), "ok") if matches!(tile_at(st, focus), Some(Act::Media(_))) => {
+                let Some(Act::Media(item)) = tile_at(st, focus) else { unreachable!() };
+                reload = true;
+                open_media(st, item, focus)
+            }
             (Focus::Rows(_, _), "ok") => match tile_at(st, focus) {
                 Some(Act::Folder(f)) => {
                     st.folder = Some(f);
@@ -810,7 +986,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 update_focus(&ui, &st);
             }
-            if st.tab == 0 && matches!(st.focus, Focus::Top(_)) {
+            if fresh(&ui, &mut st) {
+            } else if st.tab == 0 && matches!(st.focus, Focus::Top(_)) {
                 let (rows, msg) = rows_for(0);
                 st.rows = rows;
                 render(&ui, &st, msg);
@@ -818,6 +995,18 @@ fn main() -> Result<(), slint::PlatformError> {
         };
         tick();
         timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), tick);
+    }
+    // Posters and server rows show as soon as they arrive.
+    let quick = slint::Timer::default();
+    {
+        let ui_w = ui.as_weak();
+        let st = st.clone();
+        quick.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(300), move || {
+            let ui = ui_w.unwrap();
+            if let Ok(mut s) = st.try_borrow_mut() {
+                fresh(&ui, &mut s);
+            }
+        });
     }
     ui.run()
 }

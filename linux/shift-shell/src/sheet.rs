@@ -19,6 +19,10 @@ pub enum Item {
     Card(String, String, String, bool, String),
     /// Small quiet note (labelMedium).
     Note(String),
+    /// Large heading (headlineMedium), like "plex.tv/link".
+    Big(String),
+    /// A code to type elsewhere (displayMedium in the accent color).
+    Code(String),
     /// Accent text, for errors and confirmations.
     Alert(String),
     /// One full-width button: (label, id).
@@ -342,6 +346,8 @@ impl Open {
                     i.sel = bs.iter().position(|b| b.1 == sel).map(|p| p as i32).unwrap_or(-1);
                     i.centered = true;
                 }, &mut y),
+                Item::Big(t) => push(20, 36.0, &mut |i| i.text = t.into(), &mut y),
+                Item::Code(t) => push(21, 52.0, &mut |i| i.text = t.into(), &mut y),
                 Item::Note(t) => push(6, 16.0 * lines_of(t, w, 6.2), &mut |i| i.text = t.into(), &mut y),
                 Item::Alert(t) => push(7, 20.0 * lines_of(t, w, 7.0), &mut |i| i.text = t.into(), &mut y),
                 Item::Button(t, id) => push(1, 40.0, &mut |i| {
