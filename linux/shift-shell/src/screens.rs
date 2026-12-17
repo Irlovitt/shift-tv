@@ -517,3 +517,18 @@ impl Screen for Picker {
         request_switch(&target, || Flow::Close)
     }
 }
+
+/// A message with an OK button.
+pub struct Message {
+    pub title: String,
+    pub text: String,
+}
+
+impl Screen for Message {
+    fn build(&mut self) -> Sheet {
+        Sheet { style: Style::Dialog(420.0), title: self.title.clone(), items: vec![Item::Quiet(self.text.clone()), button("OK", "ok")] }
+    }
+    fn ok(&mut self, _id: &str) -> Flow {
+        Flow::Close
+    }
+}

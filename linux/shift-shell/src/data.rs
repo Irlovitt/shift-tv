@@ -685,6 +685,30 @@ pub fn clock() -> String {
     out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
+/// Watched videos (Shows.setWatched), one file or URL per line.
+fn watched_file() -> PathBuf {
+    crate::settings::dir().join("watched")
+}
+
+pub fn is_watched(url: &str) -> bool {
+    read(&watched_file().to_string_lossy()).lines().any(|l| l == url)
+}
+
+pub fn set_watched(url: &str, watched: bool) {
+    let mut lines: Vec<String> = read(&watched_file().to_string_lossy()).lines().filter(|l| *l != url).map(String::from).collect();
+    if watched {
+        lines.push(url.replace('\n', " "));
+    }
+    let _ = fs::create_dir_all(crate::settings::dir());
+    let _ = fs::write(watched_file(), lines.join("\n") + "\n");
+}
+
+/// A file name made readable: dots and underscores to spaces, release tags dropped.
+pub fn clean_name(stem: &str) -> String {
+    let (name, year) = movie_name(stem);
+    if year.is_empty() { name } else { format!("{name} ({year})") }
+}
+
 /// Starts a program and collects it when it exits, so it doesn't linger as a zombie process.
 pub fn detach(cmd: &mut Command) {
     if let Ok(mut c) = cmd.spawn() {
@@ -707,7 +731,8 @@ pub fn act(a: &Act) {
         }
         Act::Folder(_) => {}
         Act::Play(path) => {
-            detach(Command::new("mpv").args(["--fs", "--save-position-on-quit", "--hwdec=auto-safe", "--force-window=yes"]).arg(path));
+            let title = Path::new(path).file_stem().map(|s| crate::data::clean_name(&s.to_string_lossy())).unwrap_or_default();
+            crate::player::play(crate::player::Play::file(path, &title));
         }
     }
 }

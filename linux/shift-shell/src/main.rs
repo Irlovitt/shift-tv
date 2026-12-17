@@ -9,6 +9,7 @@ mod editor;
 mod firewall;
 mod layout;
 mod network;
+mod player;
 mod screens;
 mod settings;
 mod sheet;
@@ -790,6 +791,17 @@ fn main() -> Result<(), slint::PlatformError> {
         let tick = move || {
             let ui = ui_w.unwrap();
             ui.set_clock(data::clock().into());
+            // A playback problem, shown once Shift is back in front.
+            if let Some(note) = player::NOTE.lock().ok().and_then(|mut n| n.take()) {
+                let mut s = st.borrow_mut();
+                if s.sheets.is_empty() {
+                    s.before_sheet = s.focus;
+                }
+                open(&mut s, Box::new(screens::Message { title: "Couldn't play".into(), text: note }));
+                s.focus = Focus::Sheet;
+                drop(s);
+                update_focus(&ui, &st.borrow());
+            }
             set_stats(&ui);
             let mut st = st.borrow_mut();
             if !st.sheets.is_empty() {
