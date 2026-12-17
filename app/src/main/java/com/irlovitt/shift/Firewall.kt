@@ -106,3 +106,54 @@ class FirewallBootReceiver : android.content.BroadcastReceiver() {
         FirewallVpnService.apply(context)
     }
 }
+
+/** A background service the firewall can list: a package with no app icon. */
+data class FirewallService(val packageName: String, val label: String, val essential: String?)
+
+object FirewallServices {
+    /**
+     * What Fire TV needs to keep working: these are never blocked (the same set Shift TV never
+     * disables). Each prefix has what it's needed for.
+     */
+    private val ESSENTIAL = listOf(
+        "com.amazon.tv.launcher" to "the Amazon home screen",
+        "com.amazon.tv.settings" to "Fire TV settings",
+        "com.amazon.tv.ime" to "the keyboard",
+        "com.amazon.tv.keyboard" to "the keyboard",
+        "com.amazon.venezia" to "the Appstore",
+        "com.amazon.device.software.ota" to "Fire TV updates",
+        "com.amazon.identity.auth" to "Amazon sign-in",
+        "com.amazon.tv.oobe" to "setup",
+        "com.amazon.tv.livetv" to "Live TV",
+        "com.amazon.tv.inputpreference" to "HDMI inputs",
+        "com.amazon.whisperplay" to "casting",
+        "com.ivona.tts" to "voice and the screen reader",
+        "com.android.bluetooth" to "Bluetooth",
+        "com.android.providers" to "Android itself",
+        "com.android.systemui" to "Android itself",
+    )
+
+    /** Why a package can't be blocked, or null if it can. */
+    fun essential(context: Context, pkg: String, uid: Int): String? {
+        if (pkg == context.packageName) return "Shift TV"
+        // Core parts of Android share one identity: blocking one would block them all.
+        if (uid < android.os.Process.FIRST_APPLICATION_UID) return "Android itself"
+        return ESSENTIAL.firstOrNull { pkg.startsWith(it.first) }?.second
+    }
+
+    /** Installed packages without an app icon, by name. */
+    fun list(context: Context): List<FirewallService> {
+        val pm = context.packageManager
+        val withIcons = InstalledApps.load(context).map { it.packageName }.toSet()
+        return pm.getInstalledApplications(0)
+            .filter { it.packageName !in withIcons }
+            .map { info ->
+                FirewallService(
+                    info.packageName,
+                    runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(info.packageName).ifBlank { info.packageName },
+                    essential(context, info.packageName, info.uid),
+                )
+            }
+            .sortedBy { it.label.lowercase() }
+    }
+}

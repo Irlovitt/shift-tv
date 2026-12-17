@@ -53,6 +53,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 
 /** Full-screen Network page: connection, speed test, per-app data use and the firewall. */
 @Composable
@@ -200,24 +206,69 @@ fun NetworkScreen(state: ShiftState) {
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 
     if (choosing) {
+        // Apps, or (Left) background services with no icon; Right goes back to apps.
+        var showServices by remember { mutableStateOf(false) }
+        var note by remember { mutableStateOf<String?>(null) }
+        val firstItem = remember { FocusRequester() }
         val apps by produceState<List<TvApp>?>(initialValue = null) {
             value = withContext(Dispatchers.IO) { runCatching { InstalledApps.load(context) }.getOrDefault(emptyList()) }
         }
-        ShiftDialog(title = "Block internet for apps", onDismiss = { choosing = false }, width = 560.dp) { focus ->
-            Text("Blocked apps can't reach the internet; everything else works as usual.", color = QuietText)
+        val services by produceState<List<FirewallService>?>(initialValue = null) {
+            value = withContext(Dispatchers.IO) { runCatching { FirewallServices.list(context) }.getOrDefault(emptyList()) }
+        }
+        // Data each one used in the chosen period (with usage access): the busiest come first.
+        val used: Map<String, Long> = usage.orEmpty().mapNotNull { u -> u.packageName?.let { it to u.totalBytes } }.toMap()
+        data class Entry(val pkg: String, val label: String, val essential: String?)
+        val entries: List<Entry>? = if (showServices) {
+            services?.map { Entry(it.packageName, it.label, it.essential) }
+        } else {
+            apps?.map { Entry(it.packageName, it.label, FirewallServices.essential(context, it.packageName, Int.MAX_VALUE)) }
+        }?.sortedWith(compareByDescending<Entry> { used[it.pkg] ?: 0L }.thenBy { it.label.lowercase() })
+        LaunchedEffect(showServices, entries?.size) { note = null; runCatching { firstItem.requestFocus() } }
+        ShiftDialog(title = "Block internet", onDismiss = { choosing = false }, width = 620.dp) { focus ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FirewallPill("\u25C0  Services", showServices)
+                FirewallPill("Apps  \u25B6", !showServices)
+            }
+            Text(
+                if (showServices) "Background parts of Fire OS and your apps that have no icon. Ones Fire TV needs can't be blocked. Press Right for apps."
+                else "Blocked apps can't reach the internet; everything else works as usual. Press Left for background services.",
+                color = QuietText,
+            )
+            note?.let { Text(it, color = Accent) }
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.height(380.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .height(340.dp)
+                    .verticalScroll(rememberScrollState())
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            Key.DirectionLeft -> { showServices = true; true }
+                            Key.DirectionRight -> { showServices = false; true }
+                            else -> false
+                        }
+                    },
             ) {
-                val list = apps
-                if (list == null) Text("Loading\u2026", color = QuietText)
-                list?.forEachIndexed { i, app ->
-                    val isBlocked = app.packageName in state.blockedApps
-                    DialogButton("${app.label}: ${if (isBlocked) "Blocked" else "Allowed"}", Modifier.focusRequesterIf(focus, i == 0)) {
-                        setBlocked(app.packageName, !isBlocked)
+                if (entries == null) Text("Loading\u2026", color = QuietText)
+                entries?.forEachIndexed { i, entry ->
+                    val isBlocked = entry.pkg in state.blockedApps
+                    val status = when {
+                        entry.essential != null -> "Needed by Fire TV"
+                        isBlocked -> "Blocked"
+                        else -> "Allowed"
+                    }
+                    val data = used[entry.pkg]?.takeIf { it > 0 }?.let { "  \u00b7  ${formatBytes(it)}" } ?: ""
+                    val mod = Modifier.focusRequesterIf(focus, i == 0).then(if (i == 0) Modifier.focusRequester(firstItem) else Modifier)
+                    DialogButton("${entry.label}: $status$data", mod) {
+                        if (entry.essential != null) {
+                            note = "${entry.label} is needed for ${entry.essential}, so the firewall leaves it alone."
+                        } else {
+                            setBlocked(entry.pkg, !isBlocked)
+                        }
                     }
                 }
-                DialogButton("Done", Modifier.focusRequesterIf(focus, list.isNullOrEmpty())) { choosing = false }
+                DialogButton("Done", Modifier.focusRequesterIf(focus, entries.isNullOrEmpty())) { choosing = false }
             }
         }
     }
@@ -356,5 +407,17 @@ private fun Line(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
         Text(label, color = QuietText, modifier = Modifier.width(220.dp))
         Text(value, color = Color.White)
+    }
+}
+
+/** Which list the firewall shows: Services on the left, Apps on the right (the top bar's pill style). */
+@Composable
+private fun FirewallPill(text: String, selected: Boolean) {
+    Box(
+        modifier = Modifier
+            .background(if (selected) Color(0xFFE6E1E5) else Color(0x664A4458), RoundedCornerShape(50))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(text, color = if (selected) Color(0xFF49454F) else Color(0xFFE6E1E5), style = MaterialTheme.typography.labelLarge)
     }
 }
