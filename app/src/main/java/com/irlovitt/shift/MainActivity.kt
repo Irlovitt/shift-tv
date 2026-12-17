@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         // The Home button (via the takeover helper) brings Shift back: go to the Home tab, close overlays.
-        state.panelOpen = false; state.advancedOpen = false; state.dataOpen = false
+        state.panelOpen = false; state.advancedOpen = false; state.dataOpen = false; state.networkOpen = false
         state.homePressed++
     }
 

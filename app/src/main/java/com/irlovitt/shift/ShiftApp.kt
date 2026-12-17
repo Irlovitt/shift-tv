@@ -670,7 +670,7 @@ private fun AdvancedScreen(state: ShiftState) {
     fun open(id: String) { state.advancedEntry = id; page = id }
     BackHandler { back() }
     val first = remember(page) { androidx.compose.ui.focus.FocusRequester() }
-    val entries = listOf("shift", "tv", "custom", "data", "perms", "testing")
+    val entries = listOf("shift", "tv", "custom", "network", "data", "perms", "testing")
     val requesters = remember { entries.associateWith { androidx.compose.ui.focus.FocusRequester() } }
     val title = when (page) {
         "custom" -> "Customization"; "tabs" -> "Tabs"; "home" -> "Home button"; "fit" -> "Screen fit"; "saver" -> "Screensaver"; "tv" -> "About this TV"; "shift" -> "About Shift"
@@ -695,6 +695,9 @@ private fun AdvancedScreen(state: ShiftState) {
                     MenuEntry("Customization", "Home button, and which tabs show", Modifier.focusRequester(requesters.getValue("custom"))) { open("custom") }
                     MenuEntry("Data and storage", "Saved lists, guides and pictures for Live TV, Music and Games; clear and limits", Modifier.focusRequester(requesters.getValue("data"))) {
                         state.advancedEntry = "data"; state.advancedOpen = false; state.dataOpen = true
+                    }
+                    MenuEntry("Network", "Connection, speed test, firewall and each app's data use", Modifier.focusRequester(requesters.getValue("network"))) {
+                        state.advancedEntry = "network"; state.advancedOpen = false; state.networkOpen = true
                     }
                     MenuEntry("Permissions", "What Shift is allowed to do, and one-press setup", Modifier.focusRequester(requesters.getValue("perms"))) { open("perms") }
                     MenuEntry("Testing", "Remote button test", Modifier.focusRequester(requesters.getValue("testing"))) { open("testing") }

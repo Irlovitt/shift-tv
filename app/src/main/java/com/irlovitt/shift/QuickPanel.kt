@@ -146,16 +146,8 @@ fun QuickPanel(state: ShiftState) {
                 state.controllersOpen = true
             }
 
-            SectionLabel("Network")
-            DialogButton("Network and app data use") {
-                state.guarded("Enter the PIN to open network settings") {
-                    state.panelOpen = false
-                    state.networkOpen = true
-                }
-            }
-
             SectionLabel("Advanced")
-            DialogButton("Advanced settings: about, customization, data, permissions, testing") {
+            DialogButton("Advanced settings: about, customization, network, data, permissions, testing") {
                 state.guarded("Enter the PIN to open Advanced settings") {
                     state.panelOpen = false
                     state.advancedOpen = true

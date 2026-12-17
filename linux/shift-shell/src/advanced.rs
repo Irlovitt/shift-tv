@@ -118,6 +118,7 @@ impl Screen for Advanced {
                 v.push(Item::Entry("About Shift".into(), "Version, license, and the projects and services Shift uses".into(), "shift".into()));
                 v.push(Item::Entry("About this PC".into(), "Model, software versions, graphics, memory and storage".into(), "pc".into()));
                 v.push(Item::Entry("Customization".into(), "Home button, and which tabs show".into(), "custom".into()));
+                v.push(Item::Entry("Network".into(), "Connection, speed test, Wi-Fi and firewall".into(), "network".into()));
                 v.push(Item::Entry("Data and storage".into(), "Saved data Shift keeps on this PC; clear it".into(), "data".into()));
                 v.push(Item::Entry("Permissions".into(), "What Shift and Shift apps can reach on this PC".into(), "perms".into()));
                 v.push(Item::Entry("Testing".into(), "Remote button test".into(), "testing".into()));
@@ -260,6 +261,11 @@ impl Screen for Advanced {
                     _ => "testing",
                 };
                 self.go(page)
+            }
+            // Its own page; Back returns here, on the Network entry.
+            "network" => {
+                self.entry = "network".into();
+                Flow::Push(Box::new(crate::network::Network))
             }
             "home" => self.go("home"),
             "tabs" => self.go("tabs"),

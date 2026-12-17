@@ -76,10 +76,8 @@ impl Screen for QuickSettings {
         v.push(button("Edit Home screen", "editor"));
         v.push(Item::Section("Controllers and remotes".into()));
         v.push(button("Pair, check battery or forget devices", "controllers"));
-        v.push(Item::Section("Network".into()));
-        v.push(button("Network and app data use", "network"));
         v.push(Item::Section("Advanced".into()));
-        v.push(button("Advanced settings: about, customization, data, permissions, testing", "advanced"));
+        v.push(button("Advanced settings: about, customization, network, data, permissions, testing", "advanced"));
         v.push(Item::Section("System".into()));
         v.extend(data::stats());
         v.push(button("Close apps", "close-apps"));
@@ -175,7 +173,6 @@ impl Screen for QuickSettings {
             }),
             "advanced" => guarded("Enter the PIN to open Advanced settings", || Flow::Push(Box::new(crate::advanced::Advanced::default()))),
             "controllers" => Flow::Push(Box::new(crate::controllers::ControllersPage)),
-            "network" => guarded("Enter the PIN to open network settings", || Flow::Push(Box::new(crate::network::Network))),
             "editor" => guarded("Enter the PIN to edit the home screen", || Flow::Replace(Box::new(crate::editor::HomeEditor::default()))),
             "update" => {
                 use crate::updates::{check, state, update, State::*};

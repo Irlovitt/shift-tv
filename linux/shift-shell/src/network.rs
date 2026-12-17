@@ -152,7 +152,7 @@ impl Screen for Network {
         let mut v = vec![Item::Fixed(vec![
             (if running { "Testing\u{2026}" } else { "Run speed test" }.into(), "speed".into(), 220.0),
             ("Wi-Fi networks".into(), "wifi".into(), 280.0),
-            ("Done".into(), "done".into(), 140.0),
+            ("Back".into(), "done".into(), 140.0),
         ])];
         if let Some(n) = WIFI_NOTE.lock().ok().and_then(|n| n.clone()) {
             v.push(Item::Alert(n));
