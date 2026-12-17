@@ -65,7 +65,7 @@ pub trait Server: Send + Sync {
 }
 
 pub fn all() -> Vec<&'static dyn Server> {
-    vec![&crate::plex::PLEX]
+    vec![&crate::plex::PLEX, &crate::jellyfin::JELLYFIN, &crate::jellyfin::EMBY]
 }
 
 pub fn of(id: &str) -> &'static dyn Server {

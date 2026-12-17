@@ -8,6 +8,7 @@ mod crypto;
 mod data;
 mod editor;
 mod firewall;
+mod jellyfin;
 mod layout;
 mod media;
 mod net;

@@ -260,10 +260,13 @@ impl Screen for WifiList {
             join(&ssid, None);
             return Flow::Close;
         }
-        Flow::Replace(Box::new(NameInput::secret(&format!("Password for {ssid}"), Box::new(move |pw: String| {
-            join(&ssid, Some(pw));
-            Flow::Stay
-        }))))
+        Flow::Replace(Box::new(
+            NameInput::secret(&format!("Password for {ssid}"), Box::new(move |pw: String| {
+                join(&ssid, Some(pw));
+                Flow::Stay
+            }))
+            .action("Connect"),
+        ))
     }
 }
 

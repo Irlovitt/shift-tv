@@ -192,7 +192,7 @@ fn session(p: &Play) -> Result<(), Failed> {
     for (i, prop) in ["time-pos", "duration", "pause"].iter().enumerate() {
         let _ = writeln!(stream, r#"{{"command":["observe_property",{},"{prop}"]}}"#, i + 1);
     }
-    let _ = writeln!(stream, r#"{{"command":["loadfile",{}]}}"#, json_str(&p.url));
+    let _ = writeln!(stream, r#"{{"command":["loadfile",{}]}}"#, crate::net::json_str(&p.url));
     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
     let mut writer = stream.try_clone().map_err(|_| Failed::Other("The player didn't start.".into()))?;
     let mut reader = BufReader::new(stream);
@@ -236,7 +236,7 @@ fn session(p: &Play) -> Result<(), Failed> {
                 // The server's subtitle files, once the video is open.
                 Some("file-loaded") => {
                     for s in &p.subtitles {
-                        let _ = writeln!(writer, r#"{{"command":["sub-add",{},"auto"]}}"#, json_str(s));
+                        let _ = writeln!(writer, r#"{{"command":["sub-add",{},"auto"]}}"#, crate::net::json_str(s));
                     }
                 }
                 Some("end-file") => {
@@ -282,25 +282,10 @@ fn session(p: &Play) -> Result<(), Failed> {
     Ok(())
 }
 
-/// A string as JSON.
-fn json_str(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
     fn json_strings() {
-        assert_eq!(super::json_str("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
+        assert_eq!(crate::net::json_str("a\"b\\c\n"), "\"a\\\"b\\\\c\\u000a\"");
     }
 }

@@ -308,17 +308,30 @@ impl Screen for ProfileEditor {
 pub struct NameInput {
     title: String,
     text: String,
-    /// Shows dots instead of the text (passwords), and allows Wi-Fi's 63 characters.
+    /// Shows dots instead of the text (passwords).
     secret: bool,
+    /// The longest it can be.
+    max: usize,
+    /// The first button's label, if not Save.
+    action: Option<&'static str>,
     done: Option<Box<dyn FnOnce(String) -> Flow>>,
 }
 
 impl NameInput {
     pub fn new(title: &str, initial: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
-        NameInput { title: title.into(), text: initial.into(), secret: false, done: Some(done) }
+        NameInput { title: title.into(), text: initial.into(), secret: false, max: 30, action: None, done: Some(done) }
     }
+    /// A password: dots, up to 200 characters (Wi-Fi's 63 fit).
     pub fn secret(title: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
-        NameInput { title: title.into(), text: String::new(), secret: true, done: Some(done) }
+        NameInput { title: title.into(), text: String::new(), secret: true, max: 200, action: Some("Sign in"), done: Some(done) }
+    }
+    pub fn action(mut self, label: &'static str) -> Self {
+        self.action = Some(label);
+        self
+    }
+    pub fn long(mut self, max: usize) -> Self {
+        self.max = max;
+        self
     }
 }
 
@@ -329,7 +342,7 @@ impl Screen for NameInput {
             title: self.title.clone(),
             items: vec![
                 Item::Field(if self.secret { "\u{2022}".repeat(self.text.chars().count()) } else { self.text.clone() }, "field".into()),
-                button(if self.secret { "Connect" } else { "Save" }, "save"),
+                button(self.action.unwrap_or("Save"), "save"),
                 button("Cancel", "cancel"),
             ],
         }
@@ -341,7 +354,7 @@ impl Screen for NameInput {
         if k == "erase" {
             self.text.pop();
         } else if let Some(t) = k.strip_prefix("char:") {
-            if self.text.chars().count() + t.chars().count() <= if self.secret { 63 } else { 30 } {
+            if self.text.chars().count() + t.chars().count() <= self.max {
                 self.text.push_str(t);
             }
         }
@@ -657,7 +670,14 @@ impl Screen for MoviesSetup {
         } else {
             v.push(button("Plex: connect", "plex"));
         }
-        v.push(Item::Note("Network shares, Jellyfin, Emby and Navidrome are coming to Shift for Linux next.".into()));
+        for s in [&crate::jellyfin::JELLYFIN, &crate::jellyfin::EMBY] {
+            if s.connected() {
+                v.push(Item::Button(format!("{}: connected to {} \u{2014} disconnect", s.label, s.name().unwrap_or_default()), format!("{}-off", s.id)));
+            } else {
+                v.push(Item::Button(format!("{}: connect", s.label), s.id.to_string()));
+            }
+        }
+        v.push(Item::Note("Network shares are coming to Shift for Linux next.".into()));
         v.push(button("Done  \u{2192}", "done"));
         Sheet { style: Style::Dialog(720.0), title: "Set up Movies".into(), items: v }
     }
@@ -674,7 +694,215 @@ impl Screen for MoviesSetup {
                 crate::plex::PLEX.disconnect();
                 Flow::Stay
             }
+            "jellyfin" => Flow::Push(Box::new(JellyfinConnect::new(&crate::jellyfin::JELLYFIN))),
+            "emby" => Flow::Push(Box::new(JellyfinConnect::new(&crate::jellyfin::EMBY))),
+            "jellyfin-off" => {
+                crate::jellyfin::JELLYFIN.disconnect();
+                Flow::Stay
+            }
+            "emby-off" => {
+                crate::jellyfin::EMBY.disconnect();
+                Flow::Stay
+            }
             _ => Flow::Close,
+        }
+    }
+}
+
+/// Connect Jellyfin or Emby (JellyfinConnectDialog): servers found on the network or a typed
+/// address, then Quick Connect (Jellyfin: a code, no password typed on the TV) or a username and
+/// password.
+pub struct JellyfinConnect {
+    server: &'static crate::jellyfin::Jellyfin,
+    st: std::sync::Arc<std::sync::Mutex<JfState>>,
+    started: bool,
+}
+
+#[derive(Default)]
+struct JfState {
+    found: Option<Vec<crate::jellyfin::Found>>,
+    base: Option<(String, String)>,
+    code: Option<String>,
+    message: Option<String>,
+    working: bool,
+    done: bool,
+    username: String,
+    /// Set when this screen closes, so its Quick Connect stops waiting.
+    closed: bool,
+}
+
+type JfShared = std::sync::Arc<std::sync::Mutex<JfState>>;
+
+impl JellyfinConnect {
+    pub fn new(server: &'static crate::jellyfin::Jellyfin) -> Self {
+        JellyfinConnect { server, st: Default::default(), started: false }
+    }
+}
+
+/// Checks an address; on success, starts Quick Connect on Jellyfin.
+fn jf_pick(server: &'static crate::jellyfin::Jellyfin, st: JfShared, address: String) {
+    if let Ok(mut s) = st.lock() {
+        s.working = true;
+        s.message = None;
+    }
+    std::thread::spawn(move || {
+        let found = server.check(&address);
+        let Ok(mut s) = st.lock() else { return };
+        s.working = false;
+        let Some(base) = found else {
+            s.message = Some(format!("Couldn't reach a {} server at {address}.", server.label));
+            return;
+        };
+        s.base = Some(base.clone());
+        drop(s);
+        if server.id != "jellyfin" {
+            return;
+        }
+        let Some((secret, code)) = server.quick_connect_start(&base.0) else { return };
+        if let Ok(mut s) = st.lock() {
+            s.code = Some(code);
+        }
+        for _ in 0..300 {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if st.lock().map(|s| s.closed || s.done).unwrap_or(true) {
+                return;
+            }
+            if server.quick_connect_check(&base.0, &base.1, &secret) {
+                if let Ok(mut s) = st.lock() {
+                    s.done = true;
+                }
+                return;
+            }
+        }
+    });
+}
+
+/// Signs in with a username and password in the background.
+fn jf_sign_in(server: &'static crate::jellyfin::Jellyfin, st: JfShared, pw: String) {
+    let Some((url, name)) = st.lock().ok().and_then(|s| s.base.clone()) else { return };
+    let user = st.lock().map(|s| s.username.clone()).unwrap_or_default();
+    if let Ok(mut s) = st.lock() {
+        s.working = true;
+    }
+    std::thread::spawn(move || {
+        let ok = server.sign_in(&url, &name, &user, &pw);
+        if let Ok(mut s) = st.lock() {
+            s.working = false;
+            if ok {
+                s.done = true;
+            } else {
+                s.message = Some("That username and password didn't work.".into());
+            }
+        }
+    });
+}
+
+impl Screen for JellyfinConnect {
+    /// The first server found, once there is one.
+    fn start(&self) -> Option<String> {
+        let s = self.st.lock().ok()?;
+        if s.done {
+            return Some("cancel".into());
+        }
+        if s.base.is_some() {
+            return Some("user".into());
+        }
+        Some(if s.found.as_ref().is_some_and(|f| !f.is_empty()) { "found:0".into() } else { "type".into() })
+    }
+
+    fn build(&mut self) -> Sheet {
+        use crate::media::Server;
+        let label = self.server.label();
+        if !self.started {
+            self.started = true;
+            let (server, st) = (self.server, self.st.clone());
+            std::thread::spawn(move || {
+                let found = server.discover();
+                if let Ok(mut s) = st.lock() {
+                    s.found = Some(found);
+                }
+            });
+        }
+        let s = self.st.lock().expect("state");
+        let mut v = Vec::new();
+        if s.done {
+            let name = s.base.as_ref().map(|b| b.1.clone()).unwrap_or_else(|| label.to_string());
+            v.push(Item::Text(format!("Connected to {name}. Its movies and shows appear in Movies, Shows and Home.")));
+            v.push(button("OK", "cancel"));
+        } else if let Some((_, name)) = &s.base {
+            v.push(Item::Text(format!("Connected to {name}.")));
+            if let Some(code) = &s.code {
+                v.push(Item::Quiet(format!("In {label} on your phone or computer, open your profile \u{2192} Quick Connect and enter:")));
+                v.push(Item::Code(code.clone()));
+                v.push(Item::Quiet("This screen continues by itself. Or:".into()));
+            }
+            v.push(button("Sign in with username and password", "user"));
+        } else {
+            v.push(Item::Quiet(match &s.found {
+                None => format!("Looking for {label} on your network\u{2026}"),
+                Some(f) if f.is_empty() => format!("No {label} server answered on your network. Type its address instead."),
+                Some(_) => "Servers on your network:".into(),
+            }));
+            for (i, (name, addr)) in s.found.clone().unwrap_or_default().iter().enumerate() {
+                v.push(Item::Button(format!("{name}  ({addr})"), format!("found:{i}")));
+            }
+            v.push(button("Type an address", "type"));
+            if s.working {
+                v.push(Item::Quiet("Checking\u{2026}".into()));
+            }
+        }
+        if let Some(m) = &s.message {
+            v.push(Item::Alert(m.clone()));
+        }
+        if !s.done {
+            v.push(button("Cancel", "cancel"));
+        }
+        Sheet { style: Style::Dialog(620.0), title: format!("Connect {label}"), items: v }
+    }
+
+    fn back(&mut self) -> Flow {
+        if let Ok(mut s) = self.st.lock() {
+            s.closed = true;
+        }
+        Flow::Close
+    }
+
+    fn ok(&mut self, id: &str) -> Flow {
+        use crate::media::Server;
+        let (server, st) = (self.server, self.st.clone());
+        if let Some(i) = id.strip_prefix("found:").and_then(|i| i.parse::<usize>().ok()) {
+            let addr = st.lock().ok().and_then(|s| s.found.as_ref().and_then(|f| f.get(i).map(|x| x.1.clone())));
+            if let Some(a) = addr {
+                jf_pick(server, st, a);
+            }
+            return Flow::Stay;
+        }
+        match id {
+            "type" => Flow::Push(Box::new(
+                NameInput::new(&format!("{} address (like 192.168.1.20:8096)", server.label()), "", Box::new(move |t: String| {
+                    if !t.trim().is_empty() {
+                        jf_pick(server, st, t.trim().to_string());
+                    }
+                    Flow::Stay
+                }))
+                .long(200),
+            )),
+            "user" => {
+                let initial = st.lock().map(|s| s.username.clone()).unwrap_or_default();
+                Flow::Push(Box::new(
+                    NameInput::new("Username", &initial, Box::new(move |user: String| {
+                        if let Ok(mut s) = st.lock() {
+                            s.username = user.trim().to_string();
+                        }
+                        Flow::Push(Box::new(NameInput::secret("Password", Box::new(move |pw: String| {
+                            jf_sign_in(server, st, pw);
+                            Flow::Stay
+                        }))))
+                    }))
+                    .long(100),
+                ))
+            }
+            _ => self.back(),
         }
     }
 }

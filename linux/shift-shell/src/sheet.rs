@@ -151,6 +151,8 @@ pub struct Open {
     pub screen: Box<dyn Screen>,
     pub sel: Option<String>,
     pub sheet: Option<Sheet>,
+    /// Whether the highlight has been moved; until then it follows the screen's start.
+    touched: bool,
 }
 
 /// A focusable line after layout: the ids along it.
@@ -190,7 +192,7 @@ fn lines_of(text: &str, width: f32, char_w: f32) -> f32 {
 impl Open {
     pub fn new(screen: Box<dyn Screen>) -> Self {
         let sel = screen.start();
-        Open { screen, sel, sheet: None }
+        Open { screen, sel, sheet: None, touched: false }
     }
 
     pub fn rebuild(&mut self) {
@@ -200,6 +202,12 @@ impl Open {
         if before.is_some() && before != self.sheet.as_ref().map(|s| s.title.clone()) {
             if let Some(f) = self.screen.focus_after() {
                 self.sel = Some(f);
+            }
+        }
+        // Until moved, the highlight follows where the screen wants it (lists that fill in later).
+        if !self.touched {
+            if let Some(s) = self.screen.start() {
+                self.sel = Some(s);
             }
         }
         // Keep the highlight on something that exists.
@@ -265,6 +273,7 @@ impl Open {
         if lines.is_empty() {
             return;
         }
+        self.touched = true;
         let (r, c) = self.pos();
         let (r, c) = match k {
             "up" if r > 0 => (r - 1, c.min(lines[r - 1].ids.len() - 1)),
