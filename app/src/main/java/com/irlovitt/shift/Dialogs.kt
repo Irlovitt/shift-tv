@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
@@ -77,6 +78,17 @@ fun Modifier.focusRequesterIf(requester: FocusRequester, condition: Boolean): Mo
 fun DialogButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Button(onClick = onClick, modifier = modifier.fillMaxWidth(), border = buttonRing(), glow = buttonGlow()) {
         Text(label)
+    }
+}
+
+/** A full-width dialog button with a second, smaller line under its label. */
+@Composable
+fun DetailButton(label: String, detail: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = modifier.fillMaxWidth(), border = buttonRing(), glow = buttonGlow()) {
+        androidx.compose.foundation.layout.Column(Modifier.padding(vertical = 2.dp)) {
+            Text(label)
+            Text(detail, style = androidx.tv.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.alpha(0.75f))
+        }
     }
 }
 

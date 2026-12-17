@@ -218,11 +218,11 @@ fun NetworkScreen(state: ShiftState) {
         }
         // Data each one used in the chosen period (with usage access): the busiest come first.
         val used: Map<String, Long> = usage.orEmpty().mapNotNull { u -> u.packageName?.let { it to u.totalBytes } }.toMap()
-        data class Entry(val pkg: String, val label: String, val essential: String?)
+        data class Entry(val pkg: String, val label: String, val essential: String?, val description: String?)
         val entries: List<Entry>? = if (showServices) {
-            services?.map { Entry(it.packageName, it.label, it.essential) }
+            services?.map { Entry(it.packageName, it.label, it.essential, it.description) }
         } else {
-            apps?.map { Entry(it.packageName, it.label, FirewallServices.essential(context, it.packageName, Int.MAX_VALUE)) }
+            apps?.map { Entry(it.packageName, it.label, FirewallServices.essential(context, it.packageName, Int.MAX_VALUE), null) }
         }?.sortedWith(compareByDescending<Entry> { used[it.pkg] ?: 0L }.thenBy { it.label.lowercase() })
         LaunchedEffect(showServices, entries?.size) { note = null; runCatching { firstItem.requestFocus() } }
         ShiftDialog(title = "Block internet", onDismiss = { choosing = false }, width = 620.dp) { focus ->
@@ -260,12 +260,18 @@ fun NetworkScreen(state: ShiftState) {
                     }
                     val data = used[entry.pkg]?.takeIf { it > 0 }?.let { "  \u00b7  ${formatBytes(it)}" } ?: ""
                     val mod = Modifier.focusRequesterIf(focus, i == 0).then(if (i == 0) Modifier.focusRequester(firstItem) else Modifier)
-                    DialogButton("${entry.label}: $status$data", mod) {
+                    val choose = {
                         if (entry.essential != null) {
                             note = "${entry.label} is needed for ${entry.essential}, so the firewall leaves it alone."
                         } else {
                             setBlocked(entry.pkg, !isBlocked)
                         }
+                    }
+                    // Services: what each does (or belongs to), and its package name to look it up.
+                    if (entry.description != null) {
+                        DetailButton("${entry.label}: $status$data", "${entry.description}  \u00b7  ${entry.pkg}", mod, choose)
+                    } else {
+                        DialogButton("${entry.label}: $status$data", mod, choose)
                     }
                 }
                 DialogButton("Done", Modifier.focusRequesterIf(focus, entries.isNullOrEmpty())) { choosing = false }

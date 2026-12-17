@@ -107,8 +107,8 @@ class FirewallBootReceiver : android.content.BroadcastReceiver() {
     }
 }
 
-/** A background service the firewall can list: a package with no app icon. */
-data class FirewallService(val packageName: String, val label: String, val essential: String?)
+/** A background service the firewall can list: a package with no app icon, and what it does. */
+data class FirewallService(val packageName: String, val label: String, val essential: String?, val description: String)
 
 object FirewallServices {
     /**
@@ -133,6 +133,51 @@ object FirewallServices {
         "com.android.systemui" to "Android itself",
     )
 
+    /**
+     * What well-known Fire TV services do. Only ones whose job is clear are described; others get
+     * a general description from what they belong to (describe()).
+     */
+    private val KNOWN = listOf(
+        "com.amazon.device.metrics" to "Sends usage and diagnostic data to Amazon",
+        "com.amazon.client.metrics" to "Collects app usage data for Amazon",
+        "com.amazon.device.crashmanager" to "Sends crash reports to Amazon",
+        "com.amazon.dp.logger" to "Records device logs for Amazon",
+        "com.amazon.advertisingidsettings" to "Your advertising ID, used for targeted ads",
+        "com.amazon.kso" to "Sponsored content and ads on Amazon's home screen",
+        "com.amazon.vizzini" to "Alexa voice on the TV",
+        "com.amazon.alexa.externalmediaplayer" to "Lets Alexa control what's playing",
+        "com.amazon.bueller.photos" to "Amazon Photos",
+        "com.amazon.device.messaging" to "Amazon's push messages for apps",
+        "com.amazon.hedwig" to "Amazon's push messages and notifications",
+        "com.amazon.tcomm" to "Keeps a connection to Amazon's servers for remote commands",
+        "com.amazon.device.sync" to "Syncs settings with your Amazon account",
+        "com.amazon.wifilocker" to "Saves Wi-Fi passwords to your Amazon account",
+        "com.amazon.tv.forcedotaupdater" to "Forces Fire OS updates to install",
+        "com.amazon.tv.parentalcontrols" to "Fire TV's own parental controls",
+        "com.amazon.tv.legal.notices" to "Legal notices",
+    )
+
+    /** What a service does, or what it belongs to. */
+    private fun describe(pkg: String, essential: String?, owners: List<TvApp>): String {
+        KNOWN.firstOrNull { pkg.startsWith(it.first) }?.let { return it.second }
+        if (essential != null) return "Needed for $essential"
+        // A background part of an app you have: shares the start of its package name.
+        // (Under its own package name, or its parent's when that's specific enough: com.x.app.tv →
+        // com.x.app.*. Never just "com.amazon.", which every Amazon service shares.)
+        owners.firstOrNull { app ->
+            val parts = app.packageName.split('.')
+            val root = if (parts.size >= 4) parts.dropLast(1) else parts
+            pkg != app.packageName && pkg.startsWith(root.joinToString(".") + ".")
+        }?.let { return "Background part of ${it.label}" }
+        return when {
+            pkg.startsWith("com.amazon.") -> "Part of Fire OS (Amazon)"
+            pkg.startsWith("com.android.") || pkg == "android" -> "Part of Android"
+            pkg.startsWith("com.google.") -> "A Google service"
+            pkg.startsWith("com.mediatek.") || pkg.startsWith("com.mstar.") || pkg.startsWith("com.realtek.") -> "Part of the TV's chip software"
+            else -> "Installed without an icon"
+        }
+    }
+
     /** Why a package can't be blocked, or null if it can. */
     fun essential(context: Context, pkg: String, uid: Int): String? {
         if (pkg == context.packageName) return "Shift TV"
@@ -144,14 +189,17 @@ object FirewallServices {
     /** Installed packages without an app icon, by name. */
     fun list(context: Context): List<FirewallService> {
         val pm = context.packageManager
-        val withIcons = InstalledApps.load(context).map { it.packageName }.toSet()
+        val apps = InstalledApps.load(context)
+        val withIcons = apps.map { it.packageName }.toSet()
         return pm.getInstalledApplications(0)
             .filter { it.packageName !in withIcons }
             .map { info ->
+                val essential = essential(context, info.packageName, info.uid)
                 FirewallService(
                     info.packageName,
                     runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(info.packageName).ifBlank { info.packageName },
-                    essential(context, info.packageName, info.uid),
+                    essential,
+                    describe(info.packageName, essential, apps),
                 )
             }
             .sortedBy { it.label.lowercase() }
