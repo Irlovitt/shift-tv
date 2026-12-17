@@ -131,3 +131,140 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
+// System services (systemd), the Linux counterpart of Fire TV's background services. Blocking one
+// needs administrator rights: Shift TV asks for the password in its own dialog and hands it to sudo
+// on its input. The password is never saved or put on a command line. The block is systemd's own
+// network control (IPAddressDeny), which applies to the running service at once and lasts through
+// restarts; the service can still talk to this PC itself (localhost).
+
+/// A running system service: unit name, its own description, whether it's blocked, and why it
+/// can't be, if so.
+#[derive(Clone)]
+pub struct SystemService {
+    pub unit: String,
+    pub description: String,
+    pub blocked: bool,
+    pub essential: Option<&'static str>,
+}
+
+/// What this PC needs to keep working: never blocked.
+const ESSENTIAL: [(&str, &str); 14] = [
+    ("NetworkManager", "the network"),
+    ("systemd-networkd", "the network"),
+    ("systemd-resolved", "looking up web addresses"),
+    ("wpa_supplicant", "Wi-Fi"),
+    ("iwd", "Wi-Fi"),
+    ("bluetooth", "Bluetooth"),
+    ("dbus", "programs talking to each other"),
+    ("polkit", "administrator permissions"),
+    ("udisks2", "USB drives"),
+    ("greetd", "starting Shift TV at boot"),
+    ("gdm", "the login screen"),
+    ("lightdm", "the login screen"),
+    ("systemd-", "Linux itself"),
+    ("getty", "the login screen"),
+];
+
+pub fn essential(unit: &str) -> Option<&'static str> {
+    let name = unit.trim_end_matches(".service");
+    ESSENTIAL.iter().find(|(n, _)| if n.ends_with('-') { name.starts_with(n) } else { name == *n || name.starts_with(&format!("{n}@")) }).map(|e| e.1)
+}
+
+/// A unit name, checked so it's safe to pass to systemctl.
+fn valid_unit(u: &str) -> bool {
+    u.ends_with(".service") && u.len() < 200 && !u.starts_with('-') && u.chars().all(|c| c.is_ascii_alphanumeric() || "-_.@:\\".contains(c))
+}
+
+/// `systemctl show` output: blocks of Key=Value lines, one block per unit.
+fn parse_show(text: &str) -> Vec<SystemService> {
+    text.split("\n\n")
+        .filter_map(|block| {
+            let field = |k: &str| block.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).unwrap_or("").to_string();
+            let unit = field("Id");
+            if !valid_unit(&unit) {
+                return None;
+            }
+            Some(SystemService {
+                description: field("Description"),
+                blocked: field("IPAddressDeny").contains("::/0") || field("IPAddressDeny").contains("0.0.0.0/0") || field("IPAddressDeny") == "any",
+                essential: essential(&unit),
+                unit,
+            })
+        })
+        .collect()
+}
+
+/// The system services running now, by description.
+pub fn system_services() -> Vec<SystemService> {
+    let list = Command::new("systemctl").args(["list-units", "--type=service", "--state=running", "--no-legend", "--plain"]).output();
+    let units: Vec<String> = list
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.split_whitespace().next().map(String::from)).filter(|u| valid_unit(u)).collect())
+        .unwrap_or_default();
+    if units.is_empty() {
+        return vec![];
+    }
+    let show = Command::new("systemctl").arg("show").args(["-p", "Id", "-p", "Description", "-p", "IPAddressDeny"]).args(&units).output();
+    let mut v = show.map(|o| parse_show(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default();
+    v.sort_by(|a, b| a.description.to_lowercase().cmp(&b.description.to_lowercase()));
+    v
+}
+
+/// Blocks or allows services, as administrator. Err says what went wrong.
+pub fn apply_system(changes: &[(String, bool)], password: &str) -> Result<(), String> {
+    use std::io::Write;
+    if Command::new("sh").arg("-c").arg("command -v sudo").output().map(|o| !o.status.success()).unwrap_or(true) {
+        return Err("Changing system services needs sudo, which isn't installed on this PC.".into());
+    }
+    for (unit, block) in changes {
+        if !valid_unit(unit) || essential(unit).is_some() {
+            continue;
+        }
+        let mut args = vec!["-S", "-k", "-p", "", "--", "systemctl", "set-property", unit.as_str()];
+        // Blocked: no network except this PC itself. Allowed: both settings cleared.
+        if *block {
+            args.extend(["IPAddressDeny=any", "IPAddressAllow=localhost"]);
+        } else {
+            args.extend(["IPAddressDeny=", "IPAddressAllow="]);
+        }
+        let mut child = Command::new("sudo")
+            .args(&args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|_| "Couldn't start sudo.".to_string())?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = writeln!(stdin, "{password}");
+        }
+        let out = child.wait_with_output().map_err(|_| "Couldn't start sudo.".to_string())?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).to_lowercase();
+            return Err(if err.contains("incorrect password") || err.contains("sorry, try again") || err.contains("authentication failure") {
+                "That password didn't work.".into()
+            } else if err.contains("not in the sudoers") || err.contains("not allowed") {
+                "This account can't make administrator changes.".into()
+            } else {
+                format!("Couldn't change {unit}.")
+            });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod system_tests {
+    use super::*;
+
+    #[test]
+    fn reads_systemctl_show() {
+        let text = "Id=cups.service\nDescription=CUPS Scheduler\nIPAddressDeny=::/0 0.0.0.0/0\n\nId=NetworkManager.service\nDescription=Network Manager\nIPAddressDeny=\n\nId=bad;rm.service\nDescription=x\n";
+        let v = parse_show(text);
+        assert_eq!(v.len(), 2);
+        assert!(v[0].blocked && v[0].essential.is_none() && v[0].description == "CUPS Scheduler");
+        assert!(!v[1].blocked && v[1].essential == Some("the network"));
+        assert_eq!(essential("systemd-journald.service"), Some("Linux itself"));
+        assert_eq!(essential("getty@tty1.service"), Some("the login screen"));
+        assert_eq!(essential("cups.service"), None);
+    }
+}

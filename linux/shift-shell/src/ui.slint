@@ -14,7 +14,7 @@ export struct TileRow { title: string, kind: int, style: int, y: length, tiles: 
 export struct Av { face: string, color: color, label: string, active: bool, icon: int }
 // One line of a dialog, panel or page, placed by shift-shell (sheet.rs). kind 0 section; 1 buttons;
 // 2 stat; 3 meter; 4 circles; 5 text; 6 note; 7 alert; 8 name box; 9 PIN dots; 10 progress button;
-// 11 circle beside a button; 12 settings card; 13 quiet text.
+// 11 circle beside a button; 12 settings card; 13 quiet text; 22 list pills; 23 two-line button.
 export struct SheetItem { kind: int, text: string, value: string, buttons: [string], sel: int, fraction: float, warn: bool,
     y: length, h: length, avatars: [Av], size: length, centered: bool, busy: bool, widths: [length] }
 // style 0 Quick settings panel; 1 dialog; 2 page; 3 "Who's watching?"; 4 wide settings page.
@@ -280,6 +280,24 @@ component SheetView inherits Rectangle {
                 if it.kind == 19: TvButton { x: parent.width - 140px; y: 0; width: 140px; label: it.buttons[0]; selected: it.sel == 0; centered: false; }
                 if it.kind == 20: Text { x: 0; y: 0; text: it.text; color: white; font-size: 28px; }
                 if it.kind == 21: Text { x: 0; y: 0; text: it.text; color: Fire.accent; font-size: 45px; letter-spacing: 4px; }
+                // Which list is open: the top bar's pill style.
+                if it.kind == 22: HorizontalLayout {
+                    x: 0; y: 0; height: 36px; spacing: 8px; alignment: start;
+                    for t[ti] in it.buttons: Rectangle {
+                        width: t.character-count * 8px + 28px; border-radius: 18px;
+                        background: ti == it.sel ? #e6e1e5 : #4a445866;
+                        Text { text: t; color: ti == it.sel ? #49454f : #e6e1e5; font-size: 14px; font-weight: 500; }
+                    }
+                }
+                // A button with a second, smaller line (the TV Button, 56dp tall).
+                if it.kind == 23: Rectangle {
+                    x: 0; y: 0; width: parent.width; height: 56px; border-radius: 28px;
+                    background: it.sel == 0 ? #e6e1e5 : #49454fcc;
+                    border-width: it.sel == 0 ? 3px : 0px; border-color: Fire.accent;
+                    drop-shadow-blur: it.sel == 0 ? 12px : 0px; drop-shadow-color: it.sel == 0 ? Fire.glow : transparent;
+                    Text { x: 16px; y: 8px; width: parent.width - 32px; text: it.text; color: it.sel == 0 ? #313033 : #e6e1e5cc; font-size: 14px; font-weight: 500; overflow: elide; }
+                    Text { x: 16px; y: 30px; width: parent.width - 32px; text: it.value; color: it.sel == 0 ? #313033bf : #e6e1e599; font-size: 12px; overflow: elide; }
+                }
                 // NameDialog's box: 1dp quiet outline, 8dp corners, 12dp padding, 20sp text, a cursor.
                 if it.kind == 8: Rectangle {
                     x: 0; y: 0; width: parent.width; height: 50px;

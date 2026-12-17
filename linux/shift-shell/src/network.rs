@@ -206,7 +206,7 @@ impl Screen for Network {
                 Flow::Stay
             }
             "wifi" => Flow::Push(Box::new(WifiList::default())),
-            "firewall" => Flow::Push(Box::new(BlockList)),
+            "firewall" => Flow::Push(Box::new(BlockList::default())),
             _ => Flow::Close,
         }
     }
@@ -297,31 +297,137 @@ fn join(ssid: &str, password: Option<String>) {
     });
 }
 
-/// Shift apps, each Allowed or Blocked; choosing one switches it.
-struct BlockList;
+/// The firewall's list (Fire TV's two sides): Shift TV apps, and with Left, the PC's system
+/// services with their own descriptions; Right goes back to apps. App changes apply at once;
+/// service changes collect until "Apply changes", which asks for the administrator password once.
+#[derive(Default)]
+struct BlockList {
+    services: bool,
+    st: std::sync::Arc<std::sync::Mutex<SysState>>,
+}
+
+#[derive(Default)]
+struct SysState {
+    list: Option<Vec<crate::firewall::SystemService>>,
+    /// Unit → block (true) or allow (false), not applied yet.
+    pending: std::collections::BTreeMap<String, bool>,
+    message: Option<String>,
+    working: bool,
+}
 
 impl Screen for BlockList {
-    fn build(&mut self) -> Sheet {
-        let mut v = vec![Item::Quiet("Blocked apps can't reach the internet; everything else works as usual. A blocked app that's open is closed, so the block starts right away.".into())];
-        let apps = crate::data::all_apps();
-        if apps.is_empty() {
-            v.push(Item::Quiet("No Shift TV apps installed yet.".into()));
+    fn arrow(&mut self, k: &str) -> bool {
+        match k {
+            "left" if !self.services => {
+                self.services = true;
+                true
+            }
+            "right" if self.services => {
+                self.services = false;
+                true
+            }
+            "left" | "right" => true,
+            _ => false,
         }
-        for (id, name) in apps {
-            let b = crate::firewall::is_blocked(&id);
-            v.push(Item::Button(format!("{name}: {}", if b { "Blocked" } else { "Allowed" }), format!("app:{id}")));
+    }
+
+    fn build(&mut self) -> Sheet {
+        let mut v = vec![Item::Tabs(vec![("\u{25C0}  Services".into(), self.services), ("Apps  \u{25B6}".into(), !self.services)])];
+        if !self.services {
+            v.push(Item::Quiet("Blocked apps can't reach the internet; everything else works as usual. An open app is closed when blocked, so the block starts right away. Press Left for system services.".into()));
+            let apps = crate::data::all_apps();
+            if apps.is_empty() {
+                v.push(Item::Quiet("No Shift TV apps installed yet.".into()));
+            }
+            for (id, name) in apps {
+                let b = crate::firewall::is_blocked(&id);
+                v.push(Item::Button(format!("{name}: {}", if b { "Blocked" } else { "Allowed" }), format!("app:{id}")));
+            }
+        } else {
+            let mut s = self.st.lock().expect("state");
+            if s.list.is_none() {
+                s.list = Some(crate::firewall::system_services());
+            }
+            v.push(Item::Quiet("Programs running in the background on this PC. Ones it needs can't be blocked. Changes need the administrator password; choose what to change, then Apply changes. Press Right for apps.".into()));
+            if let Some(m) = &s.message {
+                v.push(Item::Alert(m.clone()));
+            }
+            if s.working {
+                v.push(Item::Quiet("Applying\u{2026}".into()));
+            } else if !s.pending.is_empty() {
+                let n = s.pending.len();
+                v.push(Item::Button(format!("Apply {n} change{}", if n == 1 { "" } else { "s" }), "apply".into()));
+            }
+            let list = s.list.clone().unwrap_or_default();
+            if list.is_empty() {
+                v.push(Item::Quiet("No system services found (this needs systemd).".into()));
+            }
+            for svc in list {
+                let blocked = s.pending.get(&svc.unit).copied().unwrap_or(svc.blocked);
+                let status = match (svc.essential, s.pending.contains_key(&svc.unit)) {
+                    (Some(_), _) => "Needed by this PC".to_string(),
+                    (None, true) => format!("{} (not applied yet)", if blocked { "Blocked" } else { "Allowed" }),
+                    (None, false) => if blocked { "Blocked" } else { "Allowed" }.to_string(),
+                };
+                let name = if svc.description.is_empty() { svc.unit.trim_end_matches(".service").to_string() } else { svc.description.clone() };
+                v.push(Item::Detail(format!("{name}: {status}"), svc.unit.clone(), format!("svc:{}", svc.unit)));
+            }
         }
         v.push(Item::Button("Done".into(), "done".into()));
-        Sheet { style: Style::Dialog(560.0), title: "Block internet for apps".into(), items: v }
+        Sheet { style: Style::Dialog(620.0), title: "Block internet".into(), items: v }
     }
 
     fn ok(&mut self, id: &str) -> Flow {
-        match id.strip_prefix("app:") {
-            Some(app) => {
-                crate::firewall::set_blocked(app, !crate::firewall::is_blocked(app));
-                Flow::Stay
-            }
-            None => Flow::Close,
+        if let Some(app) = id.strip_prefix("app:") {
+            crate::firewall::set_blocked(app, !crate::firewall::is_blocked(app));
+            return Flow::Stay;
         }
+        if let Some(unit) = id.strip_prefix("svc:") {
+            let mut s = self.st.lock().expect("state");
+            let Some(svc) = s.list.as_ref().and_then(|l| l.iter().find(|x| x.unit == unit)).cloned() else { return Flow::Stay };
+            if let Some(why) = svc.essential {
+                s.message = Some(format!("{} is needed for {why}, so the firewall leaves it alone.", svc.description));
+                return Flow::Stay;
+            }
+            s.message = None;
+            let now = s.pending.get(unit).copied().unwrap_or(svc.blocked);
+            // Choosing it again undoes the change.
+            if !now == svc.blocked {
+                s.pending.remove(unit);
+            } else {
+                s.pending.insert(unit.to_string(), !now);
+            }
+            return Flow::Stay;
+        }
+        if id == "apply" {
+            let st = self.st.clone();
+            return Flow::Push(Box::new(
+                NameInput::secret("Administrator password", Box::new(move |pw: String| {
+                    let changes: Vec<(String, bool)> = st.lock().map(|s| s.pending.iter().map(|(k, v)| (k.clone(), *v)).collect()).unwrap_or_default();
+                    if let Ok(mut s) = st.lock() {
+                        s.working = true;
+                        s.message = None;
+                    }
+                    std::thread::spawn(move || {
+                        let result = crate::firewall::apply_system(&changes, &pw);
+                        let list = crate::firewall::system_services();
+                        if let Ok(mut s) = st.lock() {
+                            s.working = false;
+                            match result {
+                                Ok(()) => {
+                                    s.pending.clear();
+                                    s.message = Some("Done. Blocked services stay blocked when the PC restarts.".into());
+                                }
+                                Err(e) => s.message = Some(e),
+                            }
+                            s.list = Some(list);
+                        }
+                    });
+                    Flow::Stay
+                }))
+                .action("Apply"),
+            ));
+        }
+        Flow::Close
     }
 }

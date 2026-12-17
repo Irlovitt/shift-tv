@@ -47,6 +47,10 @@ pub enum Item {
     Group(String, Vec<(String, String)>),
     /// Buttons side by side at set widths (a page's action row): (label, id, width).
     Fixed(Vec<(String, String, f32)>),
+    /// Pills showing which list is open, as the top bar's tabs: (label, chosen).
+    Tabs(Vec<(String, bool)>),
+    /// A button with a smaller second line: label, detail, id.
+    Detail(String, String, String),
     /// A text box being typed into.
     Field(String, String),
     /// PIN dots: how many filled of 4.
@@ -108,6 +112,10 @@ pub trait Screen {
     /// Keys other than arrows, OK and Back: "char:x", "erase", digits. Returns None if not used.
     fn key(&mut self, _k: &str) -> Option<Flow> {
         None
+    }
+    /// Left and right before the highlight moves; true if the screen used it (switching lists).
+    fn arrow(&mut self, _k: &str) -> bool {
+        false
     }
     /// Whether typed keys go to this screen.
     fn typing(&self) -> bool {
@@ -243,7 +251,7 @@ impl Open {
         }
         for it in &sheet.items {
             match it {
-                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) | Item::Card(_, _, _, _, id) | Item::Entry(_, _, id) | Item::Info(_, _, id) => out.push(Line { ids: vec![id.clone()] }),
+                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) | Item::Card(_, _, _, _, id) | Item::Entry(_, _, id) | Item::Info(_, _, id) | Item::Detail(_, _, id) => out.push(Line { ids: vec![id.clone()] }),
                 Item::Row(bs) => out.push(Line { ids: bs.iter().map(|b| b.1.clone()).collect() }),
                 Item::Fixed(bs) => out.push(Line { ids: bs.iter().map(|b| b.1.clone()).collect() }),
                 Item::Circles(cs, size) => {
@@ -357,6 +365,15 @@ impl Open {
                 }, &mut y),
                 Item::Big(t) => push(20, 36.0, &mut |i| i.text = t.into(), &mut y),
                 Item::Code(t) => push(21, 52.0, &mut |i| i.text = t.into(), &mut y),
+                Item::Tabs(tabs) => push(22, 36.0, &mut |i| {
+                    i.buttons = ModelRc::new(VecModel::from(tabs.iter().map(|t| SharedString::from(t.0.as_str())).collect::<Vec<_>>()));
+                    i.sel = tabs.iter().position(|t| t.1).map(|p| p as i32).unwrap_or(-1);
+                }, &mut y),
+                Item::Detail(t, d, id) => push(23, 56.0, &mut |i| {
+                    i.text = t.into();
+                    i.value = d.into();
+                    i.sel = if *id == sel { 0 } else { -1 };
+                }, &mut y),
                 Item::Note(t) => push(6, 16.0 * lines_of(t, w, 6.2), &mut |i| i.text = t.into(), &mut y),
                 Item::Alert(t) => push(7, 20.0 * lines_of(t, w, 7.0), &mut |i| i.text = t.into(), &mut y),
                 Item::Button(t, id) => push(1, 40.0, &mut |i| {

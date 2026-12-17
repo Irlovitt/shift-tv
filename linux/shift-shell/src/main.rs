@@ -895,7 +895,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     None => sheet::Flow::CloseAll,
                     Some(top) => match k {
                         "up" | "down" | "left" | "right" => {
-                            top.arrow(k);
+                            // A screen can take Left and Right itself (the firewall's two lists).
+                            if !top.screen.arrow(k) {
+                                top.arrow(k);
+                            }
                             sheet::Flow::Stay
                         }
                         "ok" => match top.selected() {
