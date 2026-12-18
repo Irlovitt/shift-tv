@@ -35,6 +35,7 @@ data class TvProgram(val channelId: Long, val title: String, val start: Long, va
  */
 object LiveTv {
     var lastSource: String = ""
+        private set
 
     /** The TV's own channels (its antenna tuner), as Fire TV scanned them. */
     const val FIRE_TV = "Fire TV channels"
@@ -61,7 +62,6 @@ object LiveTv {
         lines += "Last read: " + lastSource.ifEmpty { "not yet" }
         return lines
     }
-        private set
 
     /** All channels, antenna first, then by source and number. Call off the main thread. */
     fun channels(context: Context): List<TvChannel> {
