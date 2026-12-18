@@ -57,6 +57,8 @@ object InstalledApps {
             .addCategory(Intent.CATEGORY_HOME)
             .setClassName(home.packageName, home.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Let Fire TV's home stay this once instead of being replaced by Shift TV again.
+        HomeWatcher.allowAmazonHome = true
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 

@@ -243,7 +243,15 @@ fun QuickPanel(state: ShiftState) {
                 state.panelOpen = false
                 InstalledApps.openOtherHome(context)
             }
-            DialogButton("Close") { state.panelOpen = false }
+            DialogButton("Close quick settings") { state.panelOpen = false }
+            DialogButton("Exit Shift TV") {
+                // PIN-protected like Advanced settings, so a locked profile can't leave Shift TV.
+                state.guarded("Enter the PIN to exit Shift TV") {
+                    state.panelOpen = false
+                    InstalledApps.openOtherHome(context)
+                    (context as? android.app.Activity)?.finishAndRemoveTask()
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
     }
