@@ -126,6 +126,12 @@ fun LiveTvTab(refreshKey: Int) {
             }
             else -> {
                 val (allChannels, programs) = d
+                // Free channels load without help, so a list without antenna channels usually means
+                // Shift TV can't read Fire TV's private channel list yet: say so, with the fix.
+                if (!SelfSetup.isSetUp(context) && allChannels.none { it.source == "Antenna" }) Text(
+                    "Antenna channels aren't listed because Fire TV keeps its channel list private. Choose Allow access (one-press setup) so Shift TV can read the channels Fire TV scanned.",
+                    color = Accent, style = MaterialTheme.typography.bodyMedium,
+                )
                 val channels = (if (filter == null) allChannels else allChannels.filter { it.source == filter })
                     .filter { !listedOnly || programs[it.id].orEmpty().isNotEmpty() }
                 val bySource = channels.groupBy { if (it.group != null) "${it.source}  \u00b7  ${it.group}" else it.source }
