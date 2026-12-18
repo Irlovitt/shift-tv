@@ -6,8 +6,24 @@ use std::fs;
 
 use crate::settings;
 
-/// Rows Shift knows about. Linux adds Running (apps open on this PC).
-pub const ROW_TITLES: [(&str, &str); 3] = [("pinned", "Pinned"), ("apps", "Your apps"), ("running", "Running")];
+/// Rows Shift TV knows about. Linux adds Running (apps open on this PC). Each profile orders,
+/// hides, renames and sizes them for itself.
+pub const ROW_TITLES: [(&str, &str); 5] = [
+    ("pinned", "Pinned"),
+    ("apps", "Your apps"),
+    ("running", "Running"),
+    ("continue", "Continue"),
+    ("servers", "Continue watching on your servers"),
+];
+
+/// What a row holds, for the Home editor.
+pub fn about(id: &str) -> Option<&'static str> {
+    match id {
+        "continue" => Some("What this profile was watching"),
+        "servers" => Some("One row per connected Plex, Jellyfin or Emby server"),
+        _ => None,
+    }
+}
 
 const TILE_STEPS: [usize; 4] = [0, 6, 12, 20];
 

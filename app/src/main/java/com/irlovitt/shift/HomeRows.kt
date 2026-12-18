@@ -38,21 +38,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** Home's Continue row (pick up where you left off) and Recently added row (new in your libraries). */
+/** Home's Continue row: what this profile left off, so each profile sees only its own. */
 @Composable
-fun HomeMediaRows(refreshKey: Int) {
+fun ContinueRow(row: RowConfig, profileId: String, refreshKey: Int) {
     val context = LocalContext.current
-    val cont by produceState(initialValue = emptyList<History.Item>(), refreshKey) {
+    val cont by produceState(initialValue = emptyList<History.Item>(), refreshKey, profileId) {
         value = withContext(Dispatchers.IO) { History.continueItems(context).take(15) }
     }
+    val shown = if (row.maxTiles > 0) cont.take(row.maxTiles) else cont
+    if (shown.isNotEmpty()) MediaRow(row.displayTitle(), shown)
+}
+
+/** Home's Recently added row: new in your libraries. */
+@Composable
+fun RecentRow(row: RowConfig, refreshKey: Int) {
+    val context = LocalContext.current
     val added by produceState(initialValue = emptyList<History.Item>(), refreshKey) {
         value = withContext(Dispatchers.IO) {
             runCatching { scanLibraries(context) }
             History.recentlyAdded(context).take(20)
         }
     }
-    if (cont.isNotEmpty()) MediaRow("Continue", cont)
-    if (added.isNotEmpty()) MediaRow("Recently added", added)
+    val shown = if (row.maxTiles > 0) added.take(row.maxTiles) else added
+    if (shown.isNotEmpty()) MediaRow(row.displayTitle(), shown)
 }
 
 @Composable

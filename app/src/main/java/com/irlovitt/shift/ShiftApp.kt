@@ -355,6 +355,12 @@ private fun HomeSection(
             Text("Moving: press left or right, then OK to drop", color = QuietText)
         }
         layout.rows.filter { it.visible }.forEach { row ->
+            // Media rows: each profile's own, in the place this profile put them.
+            when (row.id) {
+                "continue" -> { ContinueRow(row, state.activeProfileId, state.homeRefresh); return@forEach }
+                "servers" -> { PlexHomeRow(row, state.homeRefresh); return@forEach }
+                "recent" -> { RecentRow(row, state.homeRefresh); return@forEach }
+            }
             val rowEntries = when (row.id) {
                 "pinned" -> pinned
                 "apps" -> entries
@@ -374,9 +380,6 @@ private fun HomeSection(
             }
             Spacer(Modifier.height(8.dp))
         }
-        // Your apps stay on top; Continue and Recently added come and go below them.
-        HomeMediaRows(state.homeRefresh)
-        PlexHomeRow(state.homeRefresh)
     }
 }
 

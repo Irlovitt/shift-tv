@@ -60,6 +60,9 @@ impl Screen for HomeEditor {
             if r.id == "pinned" {
                 details.push(format!("{pinned} pinned"));
             }
+            if let Some(a) = layout::about(&r.id) {
+                details.push(a.into());
+            }
             v.push(Item::Card((i + 1).to_string(), r.display_title(), details.join(" \u{00b7} "), !r.visible, format!("row:{}", r.id)));
         }
         let mut last = Vec::new();
@@ -128,6 +131,9 @@ impl Screen for RowOptions {
         if self.id == "pinned" {
             v.push(button("Arrange pinned items", "pinned"));
         }
+        if self.id == "continue" {
+            v.push(button("Clear Continue", "clear"));
+        }
         v.push(button("Done", "done"));
         Sheet { style: Style::Dialog(420.0), title: r.display_title(), items: v }
     }
@@ -149,6 +155,19 @@ impl Screen for RowOptions {
                 }))));
             }
             "pinned" => return Flow::Replace(Box::new(PinnedItems { undo: self.undo.clone() })),
+            "clear" => {
+                let name = crate::settings::active().name;
+                return Flow::Replace(Box::new(Confirm {
+                    title: "Clear Continue?".into(),
+                    text: format!("Empties {name}'s Continue row. Other profiles keep theirs."),
+                    yes: "Clear".into(),
+                    cancel_first: true,
+                    then: Some(Box::new(|| {
+                        crate::player::clear_resume();
+                        Flow::Stay
+                    })),
+                }));
+            }
             _ => return Flow::Close,
         }
         Flow::Stay

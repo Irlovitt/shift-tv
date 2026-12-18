@@ -140,9 +140,9 @@ fun PlexRows(kind: String, refreshKey: Int, server: MediaServer = Plex) {
     open?.let { item -> PlexOpen(item) { open = null } }
 }
 
-/** Plex "Continue watching" for Home. */
+/** "Continue watching" from each connected server, for Home. A renamed row keeps the server's name after it. */
 @Composable
-fun PlexHomeRow(refreshKey: Int) {
+fun PlexHomeRow(row: RowConfig, refreshKey: Int) {
     val context = LocalContext.current
     val servers = Servers.connected(context)
     if (servers.isEmpty()) return
@@ -150,7 +150,11 @@ fun PlexHomeRow(refreshKey: Int) {
     val decks by produceState(emptyList<Pair<MediaServer, List<PlexItem>>>(), refreshKey) {
         value = withContext(Dispatchers.IO) { servers.map { s -> s to runCatching { s.onDeck(context) }.getOrDefault(emptyList()) } }
     }
-    decks.forEach { (s, deck) -> if (deck.isNotEmpty()) PlexRow("Continue watching on ${s.label}", deck) { open = it } }
+    decks.forEach { (s, deck) ->
+        val shown = if (row.maxTiles > 0) deck.take(row.maxTiles) else deck
+        val title = row.title?.let { if (decks.size > 1) "$it · ${s.label}" else it } ?: "Continue watching on ${s.label}"
+        if (shown.isNotEmpty()) PlexRow(title, shown) { open = it }
+    }
     open?.let { item -> PlexOpen(item) { open = null } }
 }
 

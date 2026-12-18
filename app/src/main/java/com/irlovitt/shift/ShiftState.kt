@@ -5,11 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** App-wide state the activity can also reach (remote keys, screen wake). */
-class ShiftState(private val store: Store) {
+class ShiftState(private val store: Store, private val context: android.content.Context) {
     var profiles by mutableStateOf(store.loadProfiles())
         private set
     var activeProfileId by mutableStateOf(store.activeProfileId(profiles))
         private set
+    init { ProfileData.setActive(activeProfileId) }
     var pickerOnWake by mutableStateOf(store.pickerOnWake())
         private set
     var arrangement by mutableStateOf(store.loadArrangement(activeProfileId))
@@ -120,6 +121,7 @@ class ShiftState(private val store: Store) {
     fun switchProfile(id: String) {
         activeProfileId = id
         store.setActiveProfileId(id)
+        ProfileData.setActive(id)
         arrangement = store.loadArrangement(id)
         layout = store.loadLayout(id)
         showPicker = false
@@ -139,6 +141,7 @@ class ShiftState(private val store: Store) {
         store.saveProfiles(profiles)
         store.removeArrangement(removed)
         store.removeLayout(removed)
+        ProfileData.wipe(context, removed)
         switchProfile(profiles.first().id)
     }
 

@@ -15,10 +15,20 @@ data class HomeLayout(
     val bannerOn: Boolean = true,
 )
 
-/** Rows Shift knows about today. Server, Live TV, Games and USB rows join this list as they're built. */
+/** Rows Shift TV knows about. Each profile orders, hides, renames and sizes them for itself. */
 val ROW_TITLES = linkedMapOf(
     "pinned" to "Pinned",
     "apps" to "Your apps",
+    "continue" to "Continue",
+    "servers" to "Continue watching on your servers",
+    "recent" to "Recently added",
+)
+
+/** What each row holds, for the Home editor. */
+val ROW_ABOUT = mapOf(
+    "continue" to "What this profile was watching, playing or listening to",
+    "servers" to "One row per connected Plex, Jellyfin or Emby server",
+    "recent" to "New in your libraries",
 )
 
 val DEFAULT_ROWS = ROW_TITLES.keys.map { RowConfig(it) }

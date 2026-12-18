@@ -333,6 +333,28 @@ pub fn home_rows() -> Vec<Row> {
                 .collect(),
             "apps" => entries(&all, &arr).iter().map(Entry::tile).collect(),
             "running" => running().into_iter().map(|(id, t)| (t, String::new(), Act::Window(id))).collect(),
+            // Media rows: each profile's own, in the place this profile put them.
+            "continue" => {
+                let mut r = continue_row(cfg);
+                if !r.tiles.is_empty() {
+                    r.key = cfg.id.clone();
+                    rows.push(r);
+                }
+                continue;
+            }
+            "servers" => {
+                for mut r in server_rows("home") {
+                    if let Some(t) = &cfg.title {
+                        // A renamed row keeps the server's name after it.
+                        r.title = match r.title.strip_prefix("Continue watching on ") { Some(s) => format!("{t} \u{b7} {s}"), None => t.clone() };
+                    }
+                    if cfg.max_tiles > 0 {
+                        r.tiles.truncate(cfg.max_tiles);
+                    }
+                    rows.push(r);
+                }
+                continue;
+            }
             _ => vec![],
         };
         if cfg.max_tiles > 0 {
@@ -342,9 +364,22 @@ pub fn home_rows() -> Vec<Row> {
             rows.push(Row { key: cfg.id.clone(), ..row(cfg.display_title(), 0, false, tiles) });
         }
     }
-    // Your apps stay on top; Continue watching from servers comes and goes below them.
-    rows.extend(server_rows("home"));
     rows
+}
+
+/// Continue: videos on this PC this profile left partway, newest first (History.continueItems).
+fn continue_row(cfg: &crate::layout::RowConfig) -> Row {
+    let limit = if cfg.max_tiles > 0 { cfg.max_tiles } else { 15 };
+    let tiles = crate::player::in_progress()
+        .into_iter()
+        .filter(|(u, _)| !u.starts_with('/') || Path::new(u).exists())
+        .take(limit)
+        .map(|(u, ms)| {
+            let name = Path::new(&u).file_stem().map(|s| clean_name(&s.to_string_lossy())).unwrap_or_else(|| u.clone());
+            (name, format!("{} min in", ms / 60_000), Act::Play(u))
+        })
+        .collect();
+    row(cfg.display_title(), 1, false, tiles)
 }
 
 /// Pinned items in order, with their names (for "Arrange pinned items").
@@ -705,9 +740,9 @@ pub fn clock() -> String {
     out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
-/// Watched videos (Shows.setWatched), one file or URL per line.
+/// Watched videos (Shows.setWatched), one file or URL per line; each profile has its own.
 fn watched_file() -> PathBuf {
-    crate::settings::dir().join("watched")
+    crate::settings::profile_file("watched")
 }
 
 pub fn is_watched(url: &str) -> bool {

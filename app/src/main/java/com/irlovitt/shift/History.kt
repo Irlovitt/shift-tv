@@ -27,16 +27,20 @@ object History {
         prefs(c).edit().putString(name, arr.toString()).apply()
     }
 
-    // Continue watching / playing / listening
-    fun continueItems(c: Context): List<Item> = load(c, "continue").sortedByDescending { it.time }
+    // Continue watching / playing / listening: each profile has its own.
+    fun continueItems(c: Context): List<Item> = load(c, ProfileData.key(c, "continue")).sortedByDescending { it.time }
 
     fun record(c: Context, key: String, kind: String, title: String, subtitle: String, art: String?, data: JSONObject) {
-        val list = load(c, "continue").filter { it.key != key }.toMutableList()
+        val name = ProfileData.key(c, "continue")
+        val list = load(c, name).filter { it.key != key }.toMutableList()
         list.add(0, Item(key, kind, title, subtitle, art, System.currentTimeMillis(), data))
-        save(c, "continue", list.sortedByDescending { it.time }.take(20))
+        save(c, name, list.sortedByDescending { it.time }.take(20))
     }
 
-    fun forget(c: Context, key: String) = save(c, "continue", load(c, "continue").filter { it.key != key })
+    fun forget(c: Context, key: String) = ProfileData.key(c, "continue").let { name -> save(c, name, load(c, name).filter { it.key != key }) }
+
+    /** Empties the active profile's Continue row. */
+    fun clearContinue(c: Context) = save(c, ProfileData.key(c, "continue"), emptyList())
 
     // Recently added: items first seen after Shift started tracking.
     fun recentlyAdded(c: Context): List<Item> =

@@ -62,10 +62,28 @@ fn player_files() -> (PathBuf, PathBuf) {
     (lua, conf)
 }
 
-// Resume points: one line per video, "milliseconds<tab>file or URL".
+// Resume points: one line per video, "milliseconds<tab>file or URL", newest last. Each profile
+// has its own; they're Home's Continue row.
 
 fn resume_file() -> PathBuf {
-    settings::dir().join("resume")
+    settings::profile_file("resume")
+}
+
+/// Videos partly watched by this profile, newest first.
+pub fn in_progress() -> Vec<(String, u64)> {
+    let mut v: Vec<(String, u64)> = std::fs::read_to_string(resume_file())
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('\t').and_then(|(ms, u)| Some((u.to_string(), ms.parse().ok()?))))
+        .filter(|(_, ms)| *ms > 0)
+        .collect();
+    v.reverse();
+    v
+}
+
+/// Empties this profile's Continue row.
+pub fn clear_resume() {
+    let _ = std::fs::remove_file(resume_file());
 }
 
 pub fn resume_at(url: &str) -> u64 {

@@ -45,6 +45,8 @@ fun HomeEditor(state: ShiftState, labelFor: (String) -> String) {
     var pinnedOpen by remember { mutableStateOf(false) }
     var pinnedItem by remember { mutableStateOf<String?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     fun change(next: HomeLayout) {
         if (next == state.layout) return
@@ -75,7 +77,7 @@ fun HomeEditor(state: ShiftState, labelFor: (String) -> String) {
             ) { change(state.layout.copy(bannerOn = !state.layout.bannerOn)) }
 
             state.layout.rows.forEachIndexed { index, row ->
-                RowCard(index + 1, row, extra = if (row.id == "pinned") "${state.layout.pinned.size} pinned" else null) {
+                RowCard(index + 1, row, extra = if (row.id == "pinned") "${state.layout.pinned.size} pinned" else ROW_ABOUT[row.id]) {
                     rowFor = row.id
                 }
             }
@@ -106,6 +108,9 @@ fun HomeEditor(state: ShiftState, labelFor: (String) -> String) {
                 DialogButton("Tiles: ${row.tilesLabel()}") { change(state.layout.cycleTiles(id)) }
                 if (id == "pinned") {
                     DialogButton("Arrange pinned items") { rowFor = null; pinnedOpen = true }
+                }
+                if (id == "continue") {
+                    DialogButton("Clear Continue") { rowFor = null; confirmClear = true }
                 }
                 DialogButton("Done") { rowFor = null }
             }
@@ -147,6 +152,14 @@ fun HomeEditor(state: ShiftState, labelFor: (String) -> String) {
             DialogButton("Move later") { change(state.layout.movePinned(id, 1)) }
             DialogButton("Unpin") { pinnedItem = null; change(state.layout.unpin(id)) }
             DialogButton("Done") { pinnedItem = null }
+        }
+    }
+
+    if (confirmClear) {
+        ShiftDialog(title = "Clear Continue?", onDismiss = { confirmClear = false }) { focus ->
+            Text("Empties ${state.activeProfile.name}'s Continue row. Other profiles keep theirs.", color = QuietText)
+            DialogButton("Cancel", Modifier.focusRequesterIf(focus, true)) { confirmClear = false }
+            DialogButton("Clear") { confirmClear = false; History.clearContinue(context); state.homeRefresh++ }
         }
     }
 

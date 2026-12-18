@@ -153,7 +153,7 @@ pub fn add_profile(name: &str) {
     switch_profile(&id);
 }
 
-/// Removes a profile and its home screen; Shift switches to the first one left.
+/// Removes a profile, its home screen and what it was watching; Shift switches to the first one left.
 pub fn remove_profile(id: &str) {
     let mut all = profiles();
     if all.len() <= 1 {
@@ -163,7 +163,18 @@ pub fn remove_profile(id: &str) {
     save_profiles(&all);
     let _ = fs::remove_file(home_file(id));
     let _ = fs::remove_file(dir().join(format!("layout-{id}")));
+    // Its Continue (resume points) and watched marks go with it.
+    for base in ["resume", "watched"] {
+        let _ = fs::remove_file(if id == "default" { dir().join(base) } else { dir().join(format!("{base}-{id}")) });
+    }
     switch_profile(&all[0].id);
+}
+
+/// A file the active profile keeps to itself (resume points, watched marks). The original profile
+/// keeps the file name Shift TV used before, so nothing is lost on update.
+pub fn profile_file(base: &str) -> PathBuf {
+    let id = active_id();
+    if id == "default" { dir().join(base) } else { dir().join(format!("{base}-{id}")) }
 }
 
 /// Where a profile's Home arrangement is saved. The first profile keeps the original file name.

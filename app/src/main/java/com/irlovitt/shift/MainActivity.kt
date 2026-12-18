@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
-        state = ShiftState(Store(this))
+        state = ShiftState(Store(this), applicationContext)
         state.lastCrash = CrashLog.takeLast(this)
         Thread { runCatching { DataStore.trimArtwork(this) } }.start()
         sounds = runCatching { NavSounds(this) }.getOrNull()

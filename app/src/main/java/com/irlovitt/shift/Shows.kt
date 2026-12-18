@@ -62,10 +62,10 @@ object Shows {
     fun fromShare(context: Context, s: MusicShare): List<LocalShow> =
         group(MusicFiles.shareTracks(context, s, extensions = MusicFiles.videoExtensions, tag = "video").values.flatten().mapNotNull(::parse))
 
-    // Watched episodes, so "Next up" knows where you are.
+    // Watched episodes, so "Next up" knows where you are. Each profile has its own.
     private fun watchedPrefs(c: Context) = c.getSharedPreferences("shift_watched", Context.MODE_PRIVATE)
-    fun isWatched(c: Context, uri: String) = watchedPrefs(c).getBoolean(uri, false)
-    fun setWatched(c: Context, uri: String, on: Boolean) = watchedPrefs(c).edit().putBoolean(uri, on).apply()
+    fun isWatched(c: Context, uri: String) = watchedPrefs(c).getBoolean(ProfileData.key(c, uri), false)
+    fun setWatched(c: Context, uri: String, on: Boolean) = watchedPrefs(c).edit().putBoolean(ProfileData.key(c, uri), on).apply()
 
     /** The episode to play next: one in progress, else the first unwatched after the last watched. */
     fun nextUp(c: Context, show: LocalShow): Episode? {

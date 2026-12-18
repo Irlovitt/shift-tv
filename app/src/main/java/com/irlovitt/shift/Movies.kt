@@ -57,6 +57,7 @@ object Movies {
 
     // Where each movie was left off, so it can carry on.
     private fun prefs(c: Context) = c.getSharedPreferences("shift_resume", Context.MODE_PRIVATE)
-    fun resumeAt(c: Context, uri: String) = prefs(c).getLong(uri, 0L)
-    fun saveResume(c: Context, uri: String, ms: Long) = prefs(c).edit().putLong(uri, ms).apply()
+    // Each profile has its own resume points.
+    fun resumeAt(c: Context, uri: String) = prefs(c).getLong(ProfileData.key(c, uri), 0L)
+    fun saveResume(c: Context, uri: String, ms: Long) = prefs(c).edit().putLong(ProfileData.key(c, uri), ms).apply()
 }
