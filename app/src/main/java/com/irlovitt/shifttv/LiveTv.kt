@@ -68,7 +68,7 @@ object LiveTv {
         val direct = runCatching { queryChannels(context) }.getOrNull()
         val list = if (!direct.isNullOrEmpty()) { lastSource = "direct"; direct }
         else { lastSource = "adb"; adbChannels(context) }
-        return list.sortedWith(compareBy<TvChannel>({ if (it.source == FIRE_TV) 0 else 1 }, { it.source }, { numberKey(it.number) }, { it.name }))
+        return list.sortedWith(compareBy<TvChannel>({ if (it.source == FIRE_TV) 0 else 2 }, { it.source }, { numberKey(it.number) }, { it.name }))
     }
 
     private fun numberKey(n: String): Double = n.replace('-', '.').toDoubleOrNull() ?: Double.MAX_VALUE

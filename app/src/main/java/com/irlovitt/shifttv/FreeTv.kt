@@ -318,6 +318,7 @@ fun freeTvItem(url: String): androidx.media3.common.MediaItem {
     val path = url.substringBefore('?').lowercase()
     val b = androidx.media3.common.MediaItem.Builder().setUri(url)
     when {
+        HdHomeRun.isStream(url) -> b.setMimeType(androidx.media3.common.MimeTypes.VIDEO_MP2T)
         path.endsWith(".mpd") -> b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
         path.endsWith(".mp4") || path.endsWith(".ts") || path.endsWith(".mp3") || path.endsWith(".aac") -> {}
         else -> b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)

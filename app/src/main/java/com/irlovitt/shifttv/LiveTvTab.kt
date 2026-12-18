@@ -61,6 +61,7 @@ fun LiveTvTab(refreshKey: Int) {
     var reload by remember { mutableIntStateOf(0) }
     var settingUp by remember { mutableStateOf(false) }
     var freeOpen by remember { mutableStateOf(false) }
+    var hdhrOpen by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val topButton = remember { androidx.compose.ui.focus.FocusRequester() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -72,8 +73,10 @@ fun LiveTvTab(refreshKey: Int) {
             val firePrograms = runCatching { LiveTv.programs(context) }.getOrDefault(emptyMap())
             val free = runCatching { FreeTv.channels(context) }.getOrDefault(emptyList())
             val freePrograms = runCatching { FreeTv.programs(context, free) }.getOrDefault(emptyMap())
+            val hdhr = if (HdHomeRun.enabled(context)) runCatching { HdHomeRun.channels(context) }.getOrDefault(emptyList()) else emptyList()
+            val hdhrPrograms = if (hdhr.isNotEmpty()) runCatching { HdHomeRun.programs(context) }.getOrDefault(emptyMap()) else emptyMap()
             // Playlists sometimes list the same channel twice; two rows with one id crash the guide's list.
-            (fire + free.map { it.tv }).distinctBy { it.id } to (firePrograms + freePrograms)
+            (fire + hdhr + free.map { it.tv }).distinctBy { it.id } to (firePrograms + hdhrPrograms + freePrograms)
         }
     }
     var filter by remember { mutableStateOf<String?>(null) }
@@ -92,6 +95,7 @@ fun LiveTvTab(refreshKey: Int) {
             // Fire TV scans its own antenna channels; Shift TV only imports Fire TV's list.
             DialogButton("Refresh", Modifier.width(120.dp).focusRequesterIf(topButton, true)) { FreeTv.clearDead(context); reload++ }
             DialogButton("Free channels", Modifier.width(160.dp)) { freeOpen = true }
+            DialogButton("HDHomeRun", Modifier.width(160.dp)) { hdhrOpen = true }
             DialogButton("Set up", Modifier.width(110.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
             if (!LiveTv.canRead(context)) DialogButton("Import Fire TV channels", Modifier.width(280.dp)) { settingUp = true }
         }
@@ -168,6 +172,7 @@ fun LiveTvTab(refreshKey: Int) {
         }
     }
     if (settingUp) OnePressSetupDialog { settingUp = false; reload++ }
+    if (hdhrOpen) HdHomeRunDialog { hdhrOpen = false; reload++ }
     if (freeOpen) FreeChannelsDialog { freeOpen = false; reload++ }
 }
 
@@ -314,6 +319,63 @@ private fun FreeChannelsDialog(onDone: () -> Unit) {
     }
 }
 
+/** HDHomeRun tuners on the network: their channels, their own channel scan, and adding one by address. */
+@Composable
+private fun HdHomeRunDialog(onDone: () -> Unit) {
+    val context = LocalContext.current
+    var version by remember { mutableIntStateOf(0) }
+    var adding by remember { mutableStateOf(false) }
+    var on by remember { mutableStateOf(HdHomeRun.enabled(context)) }
+    val devices by produceState<List<HdHomeRun.Device>?>(null, version) {
+        value = withContext(Dispatchers.IO) { HdHomeRun.devices(context, fresh = true) }
+    }
+    // While a tuner scans, ask it how far along it is every two seconds.
+    var scanning by remember { mutableStateOf<HdHomeRun.Device?>(null) }
+    var status by remember { mutableStateOf<HdHomeRun.Status?>(null) }
+    androidx.compose.runtime.LaunchedEffect(scanning) {
+        val d = scanning ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(1_500)
+        while (true) {
+            status = withContext(Dispatchers.IO) { HdHomeRun.status(d) }
+            if (status?.scanning == false) { scanning = null; version++; break }
+            kotlinx.coroutines.delay(2_000)
+        }
+    }
+    if (adding) {
+        NameDialog("HDHomeRun address (for example 192.168.1.50)", "", onDone = { if (it.isNotBlank()) HdHomeRun.addManual(context, it); adding = false; version++ }, onDismiss = { adding = false })
+        return
+    }
+    ShiftDialog(title = "HDHomeRun", onDismiss = onDone, width = 640.dp) { focus ->
+        Text("SiliconDust's network TV tuners. Shift TV finds them on your home network, scans with the tuner itself, and plays channels inside Shift TV.", color = QuietText)
+        DialogButton("Show HDHomeRun channels in the guide: ${if (on) "On" else "Off"}", Modifier.focusRequesterIf(focus, true)) {
+            on = !on; HdHomeRun.setEnabled(context, on)
+        }
+        val list = devices
+        when {
+            list == null -> Text("Looking on your network\u2026", color = Color.White)
+            list.isEmpty() -> Text("No HDHomeRun found. Make sure it's plugged in and on the same network as the TV, or add it by address.", color = Color.White)
+            else -> list.forEach { d ->
+                Text("${d.name} \u00b7 ${d.tuners} tuners \u00b7 ${d.base.removePrefix("http://")}", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                val s = status
+                if (scanning?.id == d.id) {
+                    Text(if (s == null) "Starting the scan\u2026" else "Scanning\u2026 ${s.progress}% \u00b7 ${s.found} channels found", color = Accent)
+                } else {
+                    val sources by produceState(listOf("Antenna"), d.id, version) {
+                        value = withContext(Dispatchers.IO) { HdHomeRun.status(d)?.sources?.ifEmpty { null } } ?: listOf("Antenna")
+                    }
+                    sources.forEach { src ->
+                        DialogButton("Scan ${src.lowercase()} channels") {
+                            Thread { if (HdHomeRun.startScan(d, src)) scanning = d }.start()
+                        }
+                    }
+                }
+            }
+        }
+        DialogButton("+  Add an HDHomeRun by address") { adding = true }
+        DialogButton("Done") { onDone() }
+    }
+}
+
 /** First-time Live TV setup: pick channel sources, import Fire TV's channels (scanning only if it has none). */
 @Composable
 private fun LiveTvSetup(onDone: () -> Unit) {
@@ -347,6 +409,10 @@ private fun LiveTvSetup(onDone: () -> Unit) {
                 Text("Choose any mix. Everything ends up in one guide; change it later with Set up.", color = QuietText)
                 DialogButton("Fire TV channels (the antenna channels Fire TV scanned): ${if (antenna) "On" else "Off"}", Modifier.focusRequesterIf(first, true)) {
                     antenna = !antenna; prefs.edit().putBoolean("livetv_antenna", antenna).apply()
+                }
+                var hdhr by remember { mutableStateOf(HdHomeRun.enabled(context)) }
+                DialogButton("HDHomeRun network tuner: ${if (hdhr) "On" else "Off"}") {
+                    hdhr = !hdhr; HdHomeRun.setEnabled(context, hdhr)
                 }
                 Text("Free channels over the internet", color = QuietText, style = MaterialTheme.typography.labelLarge)
                 FreeTv.allSources(context).chunked(2).forEach { pair ->
