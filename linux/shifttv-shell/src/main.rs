@@ -10,6 +10,7 @@ mod editor;
 mod firewall;
 mod jellyfin;
 mod layout;
+mod livetv;
 mod media;
 mod net;
 mod network;
@@ -19,6 +20,7 @@ mod screens;
 mod settings;
 mod sheet;
 mod sounds;
+mod tuners;
 mod updates;
 mod shiftapp;
 
@@ -53,6 +55,8 @@ pub enum Act {
     App(data::AppRef),
     Folder(data::FolderRef),
     Play(String),
+    /// A live TV channel: (stream address, title). Never resumed or marked watched.
+    Live(String, String),
     /// Something on a media server: a movie, show, season, episode, artist or album.
     Media(media::Item),
 }
@@ -130,7 +134,7 @@ fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
         1 => (data::movie_rows(), "Nothing here yet? Put movies in your Videos folder or on a USB drive."),
         2 => (data::show_rows(), "Shows on USB drives or in your Videos folder appear here automatically when their files are named like \"Show S01E02\"."),
         3 => (data::music_rows(), "No music yet. Put it in your Music folder or on a USB drive."),
-        4 => (vec![], "Live TV (free channels, antenna tuners and HDHomeRun) is coming to Shift TV for Linux next."),
+        4 => (data::live_rows(), "No TV tuner yet. Choose Set up TV tuners to scan with an HDHomeRun or a USB TV tuner."),
         5 => (data::games_rows(), "Built-in emulation is coming to Shift TV for Linux next. Game apps made for Shift TV appear here."),
         _ => (data::app_rows(apps_columns()), "No Shift TV apps yet. Only apps made for the TV and packaged for Shift TV appear here."),
     }
@@ -265,6 +269,7 @@ fn header_for(tab: usize) -> (String, &'static str) {
     match tab {
         2 if !plex::PLEX.connected() => ("Connect Plex".into(), "Shows from your Plex server appear here once it's connected."),
         1 => ("Set up Movies".into(), "Movies from Plex, Jellyfin, Emby, USB, this PC and your network shares."),
+        4 => ("Set up TV tuners".into(), "Channels from HDHomeRun network tuners and USB TV tuners."),
         // AppsSection: a Hidden apps button when any are hidden.
         6 => {
             let n = data::hidden_apps().len();
@@ -690,6 +695,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 BROWSE.with(|b| b.borrow_mut().pop()).map(|x| x.1).unwrap_or(Focus::Top(top_of(st.tab)))
             }
             (Focus::Header, "up") if browsing().is_some() => focus,
+            (Focus::Header, "ok") if st.tab == 4 => {
+                st.before_sheet = focus;
+                open(st, Box::new(tuners::TunerSetup::default()));
+                Focus::Sheet
+            }
             (Focus::Header, "ok") if st.tab == 1 => {
                 st.before_sheet = focus;
                 open(st, Box::new(screens::MoviesSetup::default()));

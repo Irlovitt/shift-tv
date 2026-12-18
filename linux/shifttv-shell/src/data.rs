@@ -367,6 +367,20 @@ pub fn home_rows() -> Vec<Row> {
     rows
 }
 
+/// Live TV: one row per tuner, channels in order, with what's on now when the guide knows.
+pub fn live_rows() -> Vec<Row> {
+    let Some(chs) = crate::livetv::channels() else { return vec![row("Looking for TV tuners\u{2026}", 0, false, vec![])] };
+    let mut rows: Vec<Row> = vec![];
+    for ch in chs {
+        let tile = (format!("{}  {}", ch.number, ch.name), ch.now.clone().unwrap_or_default(), Act::Live(ch.play.clone(), ch.name.clone()));
+        match rows.iter_mut().find(|r| r.title == ch.source) {
+            Some(r) => r.tiles.push(tile),
+            None => rows.push(row(ch.source.clone(), 0, !rows.is_empty(), vec![tile])),
+        }
+    }
+    rows
+}
+
 /// Continue: videos on this PC this profile left partway, newest first (History.continueItems).
 fn continue_row(cfg: &crate::layout::RowConfig) -> Row {
     let limit = if cfg.max_tiles > 0 { cfg.max_tiles } else { 15 };
@@ -785,6 +799,9 @@ pub fn act(a: &Act) {
             detach(Command::new("sh").arg("-c").arg(cmd.trim()));
         }
         Act::Folder(_) | Act::Media(_) => {}
+        Act::Live(url, title) => {
+            crate::player::play(crate::player::Play { url: url.clone(), title: title.clone(), start_ms: Some(0), fallback: None, subtitles: vec![], report: None, remember: false });
+        }
         Act::Play(path) => {
             let title = Path::new(path).file_stem().map(|s| crate::data::clean_name(&s.to_string_lossy())).unwrap_or_default();
             crate::player::play(crate::player::Play::file(path, &title));

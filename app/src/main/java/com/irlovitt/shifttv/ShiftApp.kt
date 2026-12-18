@@ -753,10 +753,10 @@ private fun AdvancedScreen(state: ShiftState) {
                     val channelInfo by androidx.compose.runtime.produceState(listOf("Checking Fire TV's channel list\u2026")) {
                         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LiveTv.diagnose(context) }
                     }
-                    channelInfo.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }
-                    Antenna.describeInputs(context).ifEmpty { listOf("No TV inputs found") }.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }
+                    channelInfo.forEach { TestingLine(it) }
+                    Antenna.describeInputs(context).ifEmpty { listOf("No TV inputs found") }.forEach { TestingLine(it) }
                     Text("Recent screens (newest first)", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-                    HomeWatcher.recent().take(10).ifEmpty { listOf("None yet (the home-screen helper may be off)") }.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }
+                    HomeWatcher.recent().take(10).ifEmpty { listOf("None yet (the home-screen helper may be off)") }.forEach { TestingLine(it) }
                 }
                 "tv" -> AboutTv(context, first)
                 "shift" -> AboutShift(context, first)
@@ -792,6 +792,17 @@ private fun MenuEntry(title: String, detail: String, modifier: Modifier = Modifi
 }
 
 /** A label and value. Selectable, so long pages scroll as the remote moves down them. */
+/** A line on the Testing page. Each can take the highlight, so Down scrolls through all of them. */
+@Composable
+private fun TestingLine(text: String) {
+    var focused by remember { mutableStateOf(false) }
+    Text(
+        text, color = if (focused) Color.White else QuietText, style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.focusable()
+            .background(if (focused) Color(0x33FFFFFF) else Color.Transparent, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
 @Composable
 private fun InfoLine(label: String, value: String, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }

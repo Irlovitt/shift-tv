@@ -59,6 +59,18 @@ object LiveTv {
             lines += "Channels Fire TV shares: " + perInput.values.sumOf { it[0] + it[1] }
             perInput.forEach { (k, n) -> lines += "  $k: ${n[0]} shown, ${n[1]} hidden in Fire TV" }
         }.onFailure { lines += "Reading the list failed: ${it.javaClass.simpleName}" }
+        // Fire OS may share nothing directly even with permission; ADB sees the whole list.
+        runCatching {
+            val out = SelfSetup.shell(context, "content query --uri content://android.media.tv/channel --projection input_id:package_name:browsable")?.firstOrNull()
+            if (out == null) lines += "Through ADB: no answer (is ADB debugging on?)"
+            else {
+                val rows = parseRows(out, listOf("input_id", "package_name", "browsable"))
+                lines += "Through ADB: ${rows.size} channels" + if (rows.isEmpty()) " (${out.lineSequence().firstOrNull { it.isNotBlank() }?.take(120) ?: "empty answer"})" else ""
+                rows.groupBy { "${it["input_id"]} (${it["package_name"]})" }.forEach { (k, list) ->
+                    lines += "  $k: ${list.count { it["browsable"] != "0" }} shown, ${list.count { it["browsable"] == "0" }} hidden"
+                }
+            }
+        }.onFailure { lines += "Through ADB failed: ${it.javaClass.simpleName}" }
         lines += "Last read: " + lastSource.ifEmpty { "not yet" }
         return lines
     }

@@ -210,6 +210,10 @@ fn session(p: &Play) -> Result<(), Failed> {
     for (i, prop) in ["time-pos", "duration", "pause"].iter().enumerate() {
         let _ = writeln!(stream, r#"{{"command":["observe_property",{},"{prop}"]}}"#, i + 1);
     }
+    // A USB tuner channel: mpv needs that tuner's channel list first.
+    if let Some(f) = crate::livetv::dvb_file(&p.url) {
+        let _ = writeln!(stream, r#"{{"command":["set_property","dvbin-file",{}]}}"#, crate::net::json_str(&f.to_string_lossy()));
+    }
     let _ = writeln!(stream, r#"{{"command":["loadfile",{}]}}"#, crate::net::json_str(&p.url));
     let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
     let mut writer = stream.try_clone().map_err(|_| Failed::Other("The player didn't start.".into()))?;
