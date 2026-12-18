@@ -40,7 +40,9 @@ jobs:
           PASS: ${{ secrets.SHIFTTV_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$KEY" ] && [ -n "$PASS" ]; then
-            # Pasted secrets can pick up line breaks or spaces; ignore them.
+            # Pasted secrets can pick up line breaks or spaces; ignore them. Lengths only, never contents.
+            K=$(printf '%s' "$KEY" | tr -d ' \t\r\n'); echo "Key text: ${#K} characters (expected 5688); password: ${#PASS} characters (expected 28)"
+            printf '%s' "$K" | tr -d 'A-Za-z0-9+/=' | od -An -c | head -2
             printf '%s' "$KEY" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/shifttv.jks" || { echo "::error::SHIFTTV_KEYSTORE isn't valid base64 text. Paste the whole of SHIFTTV_KEYSTORE.txt again."; exit 1; }
             PASS=$(printf '%s' "$PASS" | tr -d ' \t\r\n')
             keytool -list -keystore "$RUNNER_TEMP/shifttv.jks" -storepass "$PASS" -alias shifttv >/dev/null || { echo "::error::The key didn't open: SHIFTTV_KEYSTORE is cut short or SHIFTTV_KEYSTORE_PASSWORD doesn't match it."; exit 1; }
