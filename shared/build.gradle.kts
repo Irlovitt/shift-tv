@@ -21,7 +21,7 @@ kotlin {
 }
 
 android {
-    namespace = "com.irlovitt.shift.shared"
+    namespace = "com.irlovitt.shifttv.shared"
     compileSdk = 35
     defaultConfig { minSdk = 28 }
     compileOptions {

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.irlovitt.shift"
+    namespace = "com.irlovitt.shifttv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.irlovitt.shift"
+        applicationId = "com.irlovitt.shifttv"
         // Fire OS 7 is API 28; Fire OS 8 is API 30; Fire OS 14 is API 34.
         minSdk = 28
         targetSdk = 34
@@ -18,26 +18,29 @@ android {
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
 
+    // Published builds are signed with Shift TV's private key, which CI reads from the
+    // SHIFTTV_KEYSTORE and SHIFTTV_KEYSTORE_PASSWORD secrets; it is never in the repo. Builds
+    // without it (your own machine, pull requests) use Android's debug key and can't update a
+    // published install.
+    val releaseKey = System.getenv("SHIFTTV_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
     signingConfigs {
-        // Development key kept in the repo so every build can update the last one
-        // on the TV. Replace with a key stored as a GitHub Actions secret before
-        // sharing the app with anyone else.
-        create("dev") {
-            storeFile = rootProject.file("keystore/shift-dev.keystore")
-            storePassword = "shiftdev"
-            keyAlias = "shiftdev"
-            keyPassword = "shiftdev"
+        if (releaseKey != null) create("shifttv") {
+            storeFile = releaseKey
+            storePassword = System.getenv("SHIFTTV_KEYSTORE_PASSWORD")
+            keyAlias = "shifttv"
+            keyPassword = System.getenv("SHIFTTV_KEYSTORE_PASSWORD")
         }
     }
+    val signing = if (releaseKey != null) signingConfigs.getByName("shifttv") else signingConfigs.getByName("debug")
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("dev")
+            signingConfig = signing
         }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("dev")
+            signingConfig = signing
         }
     }
 

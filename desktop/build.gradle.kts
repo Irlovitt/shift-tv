@@ -17,10 +17,10 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "com.irlovitt.shift.desktop.MainKt"
+        mainClass = "com.irlovitt.shifttv.desktop.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
-            packageName = "shift"
+            packageName = "shifttv"
             packageVersion = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
             description = "Shift: turns a PC into a TV media center"
             vendor = "Shift"

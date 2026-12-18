@@ -1,0 +1,6 @@
+#!/bin/sh
+# Starts Shift TV as the whole screen: no desktop, no window borders, nothing else visible.
+# Today this uses cage (a one-app display server); Shift TV's own display server replaces it later.
+export XDG_SESSION_TYPE=wayland
+export _JAVA_AWT_WM_NONREPARENTING=1
+exec cage -s -- /opt/shifttv/bin/shifttv

@@ -14,6 +14,6 @@
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.6</item>
     </style>
-    <color name="shift_background">#FF101418</color>
-    <color name="shift_accent">#FF4F8CFF</color>
+    <color name="shifttv_background">#FF101418</color>
+    <color name="shifttv_accent">#FF4F8CFF</color>
 </resources>

@@ -1,6 +1,0 @@
-[Desktop Entry]
-Name=Shift TV
-Comment=Shift TV media center
-Exec=/usr/local/bin/shift-session
-Type=Application
-DesktopNames=Shift

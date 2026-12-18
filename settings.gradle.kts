@@ -16,7 +16,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Shift"
+rootProject.name = "ShiftTV"
 include(":app")
 include(":stream")
 // Shift for Linux PCs (Compose for Desktop).
