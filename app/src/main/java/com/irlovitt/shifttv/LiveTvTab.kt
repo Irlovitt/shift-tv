@@ -89,9 +89,8 @@ fun LiveTvTab(refreshKey: Int) {
       Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            DialogButton("Scan antenna", Modifier.width(160.dp).focusRequesterIf(topButton, true)) { Antenna.scan(context) }
-            DialogButton("Change tuner", Modifier.width(150.dp)) { Antenna.scan(context, chooseAgain = true) }
-            DialogButton("Refresh", Modifier.width(120.dp)) { FreeTv.clearDead(context); reload++ }
+            // Fire TV scans its own antenna channels; Shift TV only imports Fire TV's list.
+            DialogButton("Refresh", Modifier.width(120.dp).focusRequesterIf(topButton, true)) { FreeTv.clearDead(context); reload++ }
             DialogButton("Free channels", Modifier.width(160.dp)) { freeOpen = true }
             DialogButton("Set up", Modifier.width(110.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
             if (!LiveTv.canRead(context)) DialogButton("Import Fire TV channels", Modifier.width(280.dp)) { settingUp = true }
@@ -118,7 +117,7 @@ fun LiveTvTab(refreshKey: Int) {
                 Text("No channels found yet", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text(
                     (if (!LiveTv.canRead(context)) "Fire TV keeps its channel list private. Choose Import Fire TV channels so Shift TV can read it.\n" else "") +
-                        "No antenna channels yet? Connect the antenna, choose Scan antenna channels and wait for the scan to finish, then choose Refresh guide.\n" +
+                        "No Fire TV channels yet? Scan in Fire TV's own settings (Settings → Live TV → Channel Scan), then choose Refresh.\n" +
                         "Free channels (Pluto TV, Samsung TV Plus) need an internet connection; choose Free channels to turn sources on or add your own playlist.",
                     color = QuietText,
                 )
@@ -390,22 +389,18 @@ private fun LiveTvSetup(onDone: () -> Unit) {
                     }
                     found!! > 0 -> {
                         Text("Fire TV channels imported", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                        Text("$found channels from Fire TV's last antenna scan are in your guide under Fire TV channels. Scan again only if you've moved the antenna or are missing a station.", color = QuietText)
+                        Text("$found channels from Fire TV's last antenna scan are in your guide under Fire TV channels. To add stations later, scan in Fire TV's settings (Settings → Live TV → Channel Scan) and choose Refresh in Live TV.", color = QuietText)
                         DialogButton("Next", Modifier.focusRequesterIf(first, true)) { step = 3 }
-                        DialogButton("Scan again") { Antenna.scan(context) }
-                        DialogButton("Choose a different tuner") { Antenna.scan(context, chooseAgain = true) }
                     }
                     else -> {
-                        Text("Scan for antenna channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        Text("No Fire TV channels found", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                         Text(
-                            "Shift TV can read Fire TV's channel list, but it has no antenna channels yet.\n" +
-                                "1. Connect the antenna to the TV's ANT/Cable input.\n" +
-                                "2. Choose Scan now. The TV's scan takes a few minutes; press Back when it finishes, then Check again.",
+                            "Shift TV can read Fire TV's channel list, but it has no antenna channels in it.\n" +
+                                "Scan in Fire TV's own settings (Settings → Live TV → Channel Scan), come back here and choose Check again. " +
+                                "If Fire TV's Live TV shows channels and this still finds none, send a photo of Advanced → Testing.",
                             color = QuietText,
                         )
-                        DialogButton("Scan now", Modifier.focusRequesterIf(first, true)) { Antenna.scan(context) }
-                        DialogButton("Check again") { check++ }
-                        DialogButton("Choose a different tuner") { Antenna.scan(context, chooseAgain = true) }
+                        DialogButton("Check again", Modifier.focusRequesterIf(first, true)) { check++ }
                         DialogButton("Skip") { step = 3 }
                     }
                 }
