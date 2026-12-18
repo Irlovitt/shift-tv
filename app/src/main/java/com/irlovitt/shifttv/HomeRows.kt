@@ -134,7 +134,7 @@ private fun resume(context: Context, item: History.Item) {
                 StreamPlayerActivity.lineup = listOf(ch)
                 StreamPlayerActivity.start(context, ch)
             }
-            "antenna" -> LiveTvActivity.start(context, TvChannel(d.optLong("id"), d.optString("input"), "", d.optString("name"), null, null, "Antenna"))
+            "antenna" -> LiveTvActivity.start(context, TvChannel(d.optLong("id"), d.optString("input"), "", d.optString("name"), null, null, LiveTv.FIRE_TV))
             "radio" -> {
                 val s = Station(d.optString("id"), d.optString("name"), d.optString("stream"), d.optString("logo").ifBlank { null },
                     d.optString("detail"), d.optString("source"), d.optString("fallback").ifBlank { null })

@@ -750,6 +750,10 @@ private fun AdvancedScreen(state: ShiftState) {
                     Text("Antenna scan", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                     Text(Antenna.lastScan, color = QuietText)
                     Text("One-press setup: " + if (SelfSetup.isSetUp(context)) "done" else "not done", color = QuietText)
+                    val channelInfo by androidx.compose.runtime.produceState(listOf("Checking Fire TV's channel list\u2026")) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LiveTv.diagnose(context) }
+                    }
+                    channelInfo.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }
                     Antenna.describeInputs(context).ifEmpty { listOf("No TV inputs found") }.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }
                     Text("Recent screens (newest first)", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                     HomeWatcher.recent().take(10).ifEmpty { listOf("None yet (the home-screen helper may be off)") }.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }

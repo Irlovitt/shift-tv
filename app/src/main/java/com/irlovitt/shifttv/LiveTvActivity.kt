@@ -62,7 +62,7 @@ class LiveTvActivity : ComponentActivity() {
         val inputId = intent.getStringExtra(EXTRA_INPUT_ID).orEmpty()
         tune(inputId, startId, intent.getStringExtra(EXTRA_NAME).orEmpty())
         thread {
-            val list = LiveTv.channels(this).filter { it.source == "Antenna" || it.appLink == null }
+            val list = LiveTv.channels(this).filter { it.source == LiveTv.FIRE_TV || it.appLink == null }
             val progs = LiveTv.programs(this, 2)
             runOnUiThread {
                 channels = list

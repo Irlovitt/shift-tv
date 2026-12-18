@@ -35,6 +35,32 @@ data class TvProgram(val channelId: Long, val title: String, val start: Long, va
  */
 object LiveTv {
     var lastSource: String = ""
+
+    /** The TV's own channels (its antenna tuner), as Fire TV scanned them. */
+    const val FIRE_TV = "Fire TV channels"
+
+    /** Whether Fire TV has actually let Shift TV read its channel list (granted by one-press setup). */
+    fun canRead(context: Context) =
+        context.checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** What Shift TV can see of Fire TV's channel list, for Advanced → Testing. Call off the main thread. */
+    fun diagnose(context: Context): List<String> {
+        val lines = mutableListOf("Permission to read Fire TV's channels: " + if (canRead(context)) "granted" else "not granted")
+        runCatching {
+            val perInput = linkedMapOf<String, IntArray>()
+            context.contentResolver.query(TvContract.Channels.CONTENT_URI, arrayOf(TvContract.Channels.COLUMN_INPUT_ID, TvContract.Channels.COLUMN_PACKAGE_NAME, TvContract.Channels.COLUMN_BROWSABLE), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val key = "${c.getString(0)} (${c.getString(1)})"
+                    val n = perInput.getOrPut(key) { IntArray(2) }
+                    if (!c.isNull(2) && c.getInt(2) == 0) n[1]++ else n[0]++
+                }
+            }
+            lines += "Channels Fire TV shares: " + perInput.values.sumOf { it[0] + it[1] }
+            perInput.forEach { (k, n) -> lines += "  $k: ${n[0]} shown, ${n[1]} hidden in Fire TV" }
+        }.onFailure { lines += "Reading the list failed: ${it.javaClass.simpleName}" }
+        lines += "Last read: " + lastSource.ifEmpty { "not yet" }
+        return lines
+    }
         private set
 
     /** All channels, antenna first, then by source and number. Call off the main thread. */
@@ -42,7 +68,7 @@ object LiveTv {
         val direct = runCatching { queryChannels(context) }.getOrNull()
         val list = if (!direct.isNullOrEmpty()) { lastSource = "direct"; direct }
         else { lastSource = "adb"; adbChannels(context) }
-        return list.sortedWith(compareBy<TvChannel>({ if (it.source == "Antenna") 0 else 1 }, { it.source }, { numberKey(it.number) }, { it.name }))
+        return list.sortedWith(compareBy<TvChannel>({ if (it.source == FIRE_TV) 0 else 1 }, { it.source }, { numberKey(it.number) }, { it.name }))
     }
 
     private fun numberKey(n: String): Double = n.replace('-', '.').toDoubleOrNull() ?: Double.MAX_VALUE
@@ -53,7 +79,7 @@ object LiveTv {
         val system = pkg?.let { p ->
             runCatching { context.packageManager.getApplicationInfo(p, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0 }.getOrDefault(false)
         } ?: true
-        if (system && pkg?.contains("news", true) != true && input != null && !input.isPassthroughInput) return "Antenna"
+        if (system && pkg?.contains("news", true) != true && input != null && !input.isPassthroughInput) return FIRE_TV
         val label = pkg?.let { runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(it, 0)).toString() }.getOrNull() }
         return label ?: input?.loadLabel(context)?.toString() ?: "Other"
     }
@@ -163,7 +189,7 @@ object LiveTv {
             StreamPlayerActivity.start(context, channel)
             return
         }
-        if (channel.source == "Antenna" || channel.appLink == null) {
+        if (channel.source == FIRE_TV || channel.appLink == null) {
             LiveTvActivity.start(context, channel)
             return
         }
