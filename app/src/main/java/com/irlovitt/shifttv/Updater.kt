@@ -48,18 +48,32 @@ object Updater {
         if (published > installedVersionCode(context)) UpdateInfo(published, apk) else null
     }.getOrNull()
 
-    /** Downloads the APK and starts Android's install prompt. Call off the main thread. */
-    fun downloadAndInstall(context: Context, update: UpdateInfo, onProgress: (Int) -> Unit): Boolean = runCatching {
+    /** Downloads the APK and starts the install; null if the download failed. Call off the main thread. */
+    fun downloadAndInstall(context: Context, update: UpdateInfo, canceled: () -> Boolean = { false }, onProgress: (Int) -> Unit): Int? = runCatching {
         val file = AppDownloads.download(context, update.apkUrl, "shifttv-update.apk", onProgress)
+        if (canceled()) return null
         AppDownloads.install(context, file, context.packageName)
-        true
-    }.getOrDefault(false)
+    }.getOrNull()
+
+    /** Runs updates outside any screen, so closing the Quick panel doesn't strand one half-done. */
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    @Volatile var job: kotlinx.coroutines.Job? = null
+    @Volatile var session = AppDownloads.SILENT
 }
 
 /** Shows Android's install confirmation when the installer asks for it. */
 class UpdateStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
+        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            AppDownloads.outcomes.value = AppDownloads.Outcome(
+                intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1),
+                status == PackageInstaller.STATUS_SUCCESS,
+                intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE),
+            )
+            return
+        }
+        run {
             @Suppress("DEPRECATION")
             val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

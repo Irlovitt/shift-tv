@@ -58,9 +58,36 @@ object AppDownloads {
     }
 
     /** Installs an APK: silently through ADB when set up, otherwise through Android's installer, which asks to confirm. Call off the main thread. */
-    fun install(context: Context, apk: File, packageName: String? = null) {
+    /** How an install through Android's installer ended. */
+    data class Outcome(val sessionId: Int, val ok: Boolean, val message: String?)
+
+    /** The latest install outcome, from [UpdateStatusReceiver]. */
+    val outcomes = kotlinx.coroutines.flow.MutableStateFlow<Outcome?>(null)
+
+    /** Installed through ADB with no confirmation (Shift TV itself restarts when that works). */
+    const val SILENT = -1
+
+    /** Whether Android lets Shift TV install apps without one-press setup. */
+    fun canInstall(context: Context) =
+        runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+
+    /** Opens the screen where Shift TV can be allowed to install apps. */
+    fun openInstallPermission(context: Context) {
+        listOf(
+            Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+            Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+        ).any { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+    }
+
+    /** Gives up on an install that hasn't finished, so it can be started again. */
+    fun abandon(context: Context, sessionId: Int) {
+        if (sessionId >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+    }
+
+    /** Returns [SILENT] or the installer session, whose outcome arrives in [outcomes]. */
+    fun install(context: Context, apk: File, packageName: String? = null): Int {
         // With one-press setup done, install directly with no confirmation screen.
-        if (SelfSetup.silentInstall(context, apk, packageName)) return
+        if (SelfSetup.silentInstall(context, apk, packageName)) return SILENT
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         packageName?.let { params.setAppPackageName(it) }
@@ -76,6 +103,7 @@ object AppDownloads {
             val status = PendingIntent.getBroadcast(context, sessionId, Intent(context, UpdateStatusReceiver::class.java), flags)
             session.commit(status.intentSender)
         }
+        return sessionId
     }
 
     /** Opens an Amazon Appstore app page so the viewer can press Get. */

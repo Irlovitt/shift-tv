@@ -38,6 +38,8 @@ class ShiftState(private val store: Store, private val context: android.content.
     var advancedEntry by mutableStateOf("shift")
     /** Bumped when Shift comes back to the front, so Home picks up new Continue items. */
     var homeRefresh by mutableStateOf(0)
+    /** Why the last Shift TV update stopped (canceled, timed out, refused), shown in the Quick panel. */
+    var updateNote by mutableStateOf<String?>(null)
     /** Bumped when the Home button brings Shift back, so it lands on the Home tab. */
     var homePressed by mutableStateOf(0)
     /** Tabs the viewer chose to hide (by name); Home always shows. */

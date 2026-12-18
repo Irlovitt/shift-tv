@@ -47,6 +47,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -166,11 +168,10 @@ fun QuickPanel(state: ShiftState) {
             val update = state.update
             val progress = state.updateProgress
             var checking by remember { mutableStateOf(false) }
-            var updateFailed by remember { mutableStateOf(false) }
             Text(
                 when {
-                    progress != null && progress >= 100 && SelfSetup.isSetUp(context) -> "Installing… Shift TV will close and reopen by itself in a few seconds."
-                    progress != null && progress >= 100 -> "Installing… On the next screen, press Right to reach Update (it can be hard to see), then OK."
+                    progress != null && progress >= 100 && SelfSetup.isSetUp(context) -> "Installing… Shift TV will close and reopen by itself in a few seconds. Press the button to cancel."
+                    progress != null && progress >= 100 -> "Installing… On the next screen, press Right to reach Update (it can be hard to see), then OK. Press the button here to cancel."
                     progress != null -> "Downloading update… $progress%"
                     update != null -> "Build ${update.versionCode} is available (you have ${Updater.installedVersionCode(context)})."
                     else -> "Up to date (build ${Updater.installedVersionCode(context)})."
@@ -184,23 +185,52 @@ fun QuickPanel(state: ShiftState) {
                 label = if (update != null) "Update now" else "Check for updates",
                 busy = progress != null || checking,
                 percent = if (checking) null else progress,
+                onCancel = {
+                    // Pressed while working: stop, so the update can be started again.
+                    Updater.job?.cancel()
+                    AppDownloads.abandon(context, Updater.session)
+                    checking = false
+                    state.updateProgress = null
+                    state.updateNote = "Update canceled. Choose Update now to try again."
+                },
             ) {
-                    updateFailed = false
-                    scope.launch {
+                    state.updateNote = null
+                    Updater.job = Updater.scope.launch {
                         checking = update == null
                         val target = update ?: withContext(Dispatchers.IO) { Updater.check(context) }.also { state.update = it }
                         checking = false
-                        if (target != null) {
-                            state.updateProgress = 0
-                            val ok = withContext(Dispatchers.IO) {
-                                Updater.downloadAndInstall(context, target) { p -> scope.launch { state.updateProgress = p } }
-                            }
-                            if (!ok) { updateFailed = true; state.updateProgress = null }
-                            else if (!SelfSetup.isSetUp(context)) { kotlinx.coroutines.delay(15_000); state.updateProgress = null }
+                        if (target == null) return@launch
+                        if (!SelfSetup.isSetUp(context) && !AppDownloads.canInstall(context)) {
+                            state.updateNote = "Shift TV isn't allowed to install updates yet. Turn on Install unknown apps for Shift TV (opening it now), or run one-press setup in Advanced → Permissions."
+                            AppDownloads.openInstallPermission(context)
+                            return@launch
+                        }
+                        state.updateProgress = 0
+                        AppDownloads.outcomes.value = null
+                        val id = withContext(Dispatchers.IO) {
+                            Updater.downloadAndInstall(context, target, { !isActive }) { p -> Updater.scope.launch { state.updateProgress = p } }
+                        }
+                        if (id == null) {
+                            state.updateProgress = null
+                            state.updateNote = "The update didn't download. Check the internet connection and try again."
+                            return@launch
+                        }
+                        Updater.session = id
+                        state.updateProgress = 100
+                        // Shift TV restarts when the install works. If it hasn't after 2 minutes (or
+                        // Android says no), stop waiting so it can be tried again.
+                        val outcome = kotlinx.coroutines.withTimeoutOrNull(120_000) {
+                            AppDownloads.outcomes.first { it != null && (id == AppDownloads.SILENT || it.sessionId == id) }
+                        }
+                        state.updateProgress = null
+                        state.updateNote = when {
+                            outcome == null -> { AppDownloads.abandon(context, id); "The update didn't finish installing. Choose Update now to try again." }
+                            outcome.ok -> null
+                            else -> "Android didn't install the update" + (outcome.message?.let { ": $it" } ?: "") + ". Choose Update now to try again."
                         }
                     }
             }
-            if (updateFailed) Text("The update didn't download. Check the internet connection and try again.", color = Accent, style = MaterialTheme.typography.bodySmall)
+            state.updateNote?.let { Text(it, color = Accent, style = MaterialTheme.typography.bodySmall) }
 
             SectionLabel("More")
             DialogButton("Fire TV settings") {
@@ -266,11 +296,11 @@ private fun adjustVolume(context: Context, direction: Int) {
 
 /** The update button: normal when idle; grayed out and filling like a progress bar while it works. */
 @Composable
-private fun UpdateButton(label: String, busy: Boolean, percent: Int?, onClick: () -> Unit) {
+private fun UpdateButton(label: String, busy: Boolean, percent: Int?, onCancel: () -> Unit, onClick: () -> Unit) {
     val fraction = ((percent ?: 0).coerceIn(0, 100)) / 100f
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
     Surface(
-        onClick = { if (!busy) onClick() },
+        onClick = { if (busy) onCancel() else onClick() },
         border = focusRing(shape),
         glow = if (busy) androidx.tv.material3.ClickableSurfaceDefaults.glow() else focusGlow(),
         shape = ClickableSurfaceDefaults.shape(shape),
@@ -289,8 +319,8 @@ private fun UpdateButton(label: String, busy: Boolean, percent: Int?, onClick: (
                 when {
                     !busy -> label
                     percent == null -> "Checking for updates\u2026"
-                    percent >= 100 -> "Installing\u2026"
-                    else -> "Downloading\u2026 $percent%"
+                    percent >= 100 -> "Installing\u2026  (OK to cancel)"
+                    else -> "Downloading\u2026 $percent%  (OK to cancel)"
                 },
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
