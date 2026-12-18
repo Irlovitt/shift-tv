@@ -746,6 +746,13 @@ private fun AdvancedScreen(state: ShiftState) {
                     Text("Press any button on the remote or a controller. If it reaches Shift TV, it shows here.", color = QuietText)
                     Box(Modifier.focusRequesterIf(first, true).focusable())
                     Text(state.lastKey?.let { "Last button: $it" } ?: "Waiting for a button\u2026", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                    // What the antenna scan and the home-screen helper did, to diagnose from a photo.
+                    Text("Antenna scan", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                    Text(Antenna.lastScan, color = QuietText)
+                    Text("One-press setup: " + if (SelfSetup.isSetUp(context)) "done" else "not done", color = QuietText)
+                    Antenna.describeInputs(context).ifEmpty { listOf("No TV inputs found") }.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }
+                    Text("Recent screens (newest first)", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                    HomeWatcher.recent().take(10).ifEmpty { listOf("None yet (the home-screen helper may be off)") }.forEach { Text(it, color = QuietText, style = MaterialTheme.typography.bodySmall) }
                 }
                 "tv" -> AboutTv(context, first)
                 "shift" -> AboutShift(context, first)

@@ -63,7 +63,16 @@ object Antenna {
     }
 
     /** Opens the tuner's own channel scan, asking once which input is the antenna if it isn't clear. */
+    /** What the last scan attempt did, for Advanced → Testing. */
+    @Volatile var lastScan: String = "Not tried since Shift TV started"
+
+    /** Tuner inputs this TV offers, for Advanced → Testing. */
+    fun describeInputs(context: Context): List<String> = inputs(context).map {
+        "${label(context, it)} (${it.id})" + (if (isSystem(context, it)) "" else ", an app") + (if (it in builtIn(context)) ", tuner" else "")
+    }
+
     fun scan(context: Context, chooseAgain: Boolean = false) {
+        lastScan = "Scan pressed"
         if (chooseAgain) prefs(context).edit().remove(PREF).apply()
         if (!chooseAgain) tuner(context)?.let { if (setup(context, it)) return }
         // Not clear which input is the tuner: let the viewer pick from the TV's own inputs.
@@ -91,6 +100,7 @@ object Antenna {
 
     /** Opens live antenna TV on the tuner's channels, or the Fire TV guide. */
     fun watch(context: Context) {
+        HomeTakeover.visiting(context)
         val tuner = tuner(context)
         if (tuner != null && start(context, Intent(Intent.ACTION_VIEW, TvContract.buildChannelsUriForInput(tuner.id)))) return
         if (openPackage(context, "com.amazon.tv.livetv")) return
@@ -99,6 +109,8 @@ object Antenna {
 
     private fun setup(context: Context, input: TvInputInfo): Boolean {
         val intent = runCatching { input.createSetupIntent() }.getOrNull()
+        HomeTakeover.visiting(context)
+        lastScan = "Tuner ${input.id}; setup screen ${intent?.component?.flattenToShortString() ?: "none"}"
         // Some TV tuners ignore setup requests from apps. With one-press setup done, open the
         // tuner's scan screen the way ADB does, which they accept.
         if (SelfSetup.isSetUp(context)) {
@@ -106,17 +118,21 @@ object Antenna {
                 val ok = runCatching {
                     intent?.component?.let { shellStart(context, it.flattenToString()) } == true || shellStartScan(context, input.serviceInfo.packageName)
                 }.getOrDefault(false)
+                lastScan += if (ok) "; opened through one-press setup" else "; one-press setup couldn't open it"
                 if (!ok) android.os.Handler(android.os.Looper.getMainLooper()).post {
                     runCatching { if (intent == null || !start(context, intent)) openSettings(context) }
                 }
             }.start()
             return true
         }
-        return intent != null && start(context, intent)
+        val ok = intent != null && start(context, intent)
+        lastScan += if (ok) "; opened directly (one-press setup not done)" else "; couldn't open it"
+        return ok
     }
 
     private fun shellStart(context: Context, component: String): Boolean {
-        val out = SelfSetup.shell(context, "am start -n $component")?.firstOrNull() ?: return false
+        val out = SelfSetup.shell(context, "am start -n $component")?.firstOrNull() ?: return false.also { lastScan += "; ADB didn't answer" }
+        lastScan += "; am start $component: " + out.lines().lastOrNull { it.isNotBlank() }.orEmpty().take(120)
         return !out.contains("Error", true) && !out.contains("Exception", true)
     }
 
@@ -131,6 +147,8 @@ object Antenna {
     }
 
     private fun openSettings(context: Context) {
+        HomeTakeover.visiting(context)
+        lastScan += "; opened Fire TV Live TV settings"
         val opened = listOf(
             Intent().setClassName("com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.tv.livetv.LiveTvSettingsActivity"),
             Intent(Settings.ACTION_SETTINGS),

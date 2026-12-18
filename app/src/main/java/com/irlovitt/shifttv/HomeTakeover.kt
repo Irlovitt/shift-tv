@@ -48,6 +48,23 @@ object HomeTakeover {
     }
 
     internal fun isAmazonHome(pkg: CharSequence?) = pkg?.toString() == AMAZON_HOME
+
+    /**
+     * Shift TV is opening one of Fire TV's own screens on purpose (the antenna scan, Live TV
+     * settings). Some of those live inside Amazon's home app, so until Shift TV is back in front
+     * (at most 30 minutes) only Amazon's actual home screen is replaced, not its other screens.
+     */
+    fun visiting(@Suppress("UNUSED_PARAMETER") c: Context) {
+        HomeWatcher.visitStart = SystemClock.elapsedRealtime()
+        HomeWatcher.note("Shift TV opened a Fire TV screen on purpose")
+    }
+
+    /** Amazon home-screen windows seen when Home was pressed, so a visit can tell them apart. */
+    internal fun homeClasses(c: Context): Set<String> = prefs(c).getStringSet("home_classes", emptySet()) ?: emptySet()
+    internal fun learnHomeClass(c: Context, cls: String) {
+        val now = homeClasses(c)
+        if (cls !in now) prefs(c).edit().putStringSet("home_classes", now + cls).apply()
+    }
 }
 
 class HomeWatcher : AccessibilityService() {
@@ -56,15 +73,27 @@ class HomeWatcher : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName ?: return
+        val cls = event.className?.toString().orEmpty()
+        val now = SystemClock.elapsedRealtime()
+        val visit = visitStart > 0 && now - visitStart < 30 * 60_000
         if (!HomeTakeover.isAmazonHome(pkg)) {
+            note("$pkg/$cls")
             // Anything else in front ends a "show Fire TV home" visit (except Shift's own brief flash).
             if (pkg.toString() != packageName) allowAmazonHome = false
+            // Back in Shift TV: a visit to a Fire TV screen is over.
+            else if (visit && now - visitStart > 2_000) visitStart = 0
             return
         }
-        if (allowAmazonHome || !HomeTakeover.wanted(this)) return
-        val now = SystemClock.elapsedRealtime()
+        if (allowAmazonHome || !HomeTakeover.wanted(this)) { note("$pkg/$cls (allowed)"); return }
+        if (visit) {
+            // On a visit, leave Amazon's other screens alone; only its home screen is replaced.
+            if (cls !in HomeTakeover.homeClasses(this)) { note("$pkg/$cls (left open: Shift TV opened it)"); return }
+        } else if (cls.contains('.') && !cls.startsWith("android.")) {
+            HomeTakeover.learnHomeClass(this, cls)
+        }
         if (now - lastLaunch < 1_500) return
         lastLaunch = now
+        note("$pkg/$cls (replaced with Shift TV)")
         runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java)
@@ -77,5 +106,15 @@ class HomeWatcher : AccessibilityService() {
 
     companion object {
         @Volatile var allowAmazonHome = false
+        @Volatile var visitStart = 0L
+
+        /** The last screens that came to the front, for Advanced → Testing. Kept in memory only. */
+        private val recent = ArrayDeque<String>()
+        fun note(s: String) = synchronized(recent) {
+            val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            if (recent.lastOrNull()?.endsWith(s) != true) recent.addLast("$t  $s")
+            while (recent.size > 15) recent.removeFirst()
+        }
+        fun recent(): List<String> = synchronized(recent) { recent.toList().reversed() }
     }
 }
