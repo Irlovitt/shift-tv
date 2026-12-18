@@ -366,20 +366,49 @@ private fun LiveTvSetup(onDone: () -> Unit) {
                 }
             }
             2 -> {
-                Text("Scan for antenna channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Text(
-                    "1. Connect the antenna to the TV's ANT/Cable input.\n" +
-                        "2. Choose Scan now. The TV's scan takes a few minutes; press Back or Home when it finishes to return here.\n" +
-                        "3. Already scanned? Choose Next.",
-                    color = QuietText,
-                )
-                DialogButton("Scan now", Modifier.focusRequesterIf(first, true)) { Antenna.scan(context) }
-                DialogButton("Choose a different tuner") { Antenna.scan(context, chooseAgain = true) }
-                if (!SelfSetup.isSetUp(context)) {
-                    Text("Shift TV also needs permission to read Fire TV's channel list:", color = QuietText)
-                    DialogButton("Allow with one press") { settingUp = true }
+                // Fire TV may already have antenna channels (its own scan, or one before): look first,
+                // and only ask for a scan when there are none.
+                var found by remember { mutableStateOf<Int?>(null) }
+                var check by remember { mutableIntStateOf(0) }
+                val canRead = SelfSetup.isSetUp(context)
+                androidx.compose.runtime.LaunchedEffect(check, canRead) {
+                    found = null
+                    found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { LiveTv.channels(context).count { it.source == "Antenna" } }.getOrDefault(0)
+                    }
                 }
-                DialogButton("Next") { step = 3 }
+                when {
+                    !canRead -> {
+                        Text("Let Shift TV read your channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        Text("Fire TV keeps its channel list private. Allow access once, and Shift TV shows the antenna channels Fire TV has already scanned. Turn on ADB debugging in Settings → My Fire TV → Developer options first.", color = QuietText)
+                        DialogButton("Allow with one press", Modifier.focusRequesterIf(first, true)) { settingUp = true }
+                        DialogButton("Skip for now") { step = 3 }
+                    }
+                    found == null -> {
+                        Text("Looking for antenna channels\u2026", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        DialogButton("Skip", Modifier.focusRequesterIf(first, true)) { step = 3 }
+                    }
+                    found!! > 0 -> {
+                        Text("Antenna channels found", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        Text("Fire TV already has $found antenna channels from its last scan, so there's nothing to do. Scan again only if you've moved the antenna or are missing a station.", color = QuietText)
+                        DialogButton("Next", Modifier.focusRequesterIf(first, true)) { step = 3 }
+                        DialogButton("Scan again") { Antenna.scan(context) }
+                        DialogButton("Choose a different tuner") { Antenna.scan(context, chooseAgain = true) }
+                    }
+                    else -> {
+                        Text("Scan for antenna channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        Text(
+                            "No antenna channels yet.\n" +
+                                "1. Connect the antenna to the TV's ANT/Cable input.\n" +
+                                "2. Choose Scan now. The TV's scan takes a few minutes; press Back when it finishes, then Check again.",
+                            color = QuietText,
+                        )
+                        DialogButton("Scan now", Modifier.focusRequesterIf(first, true)) { Antenna.scan(context) }
+                        DialogButton("Check again") { check++ }
+                        DialogButton("Choose a different tuner") { Antenna.scan(context, chooseAgain = true) }
+                        DialogButton("Skip") { step = 3 }
+                    }
+                }
                 DialogButton("Back") { step = 1 }
             }
             else -> {
@@ -396,7 +425,7 @@ private fun LiveTvSetup(onDone: () -> Unit) {
             }
         }
     }
-    if (settingUp) OnePressSetupDialog { settingUp = false }
+    if (settingUp) OnePressSetupDialog { settingUp = false; version++ }
     if (freeOpen) FreeChannelsDialog { freeOpen = false; version++ }
 }
 
