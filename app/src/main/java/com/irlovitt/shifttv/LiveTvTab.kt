@@ -92,6 +92,8 @@ fun LiveTvTab(refreshKey: Int) {
             // Fire TV scans its own antenna channels; Shift TV only imports Fire TV's list.
             DialogButton("Refresh", Modifier.width(120.dp).focusRequesterIf(topButton, true)) { FreeTv.clearDead(context); reload++ }
             DialogButton("Free channels", Modifier.width(160.dp)) { freeOpen = true }
+            // Until Shift TV can read the tuner's own channel list: open the TV's antenna player.
+            DialogButton("Watch antenna TV", Modifier.width(220.dp)) { Antenna.watch(context) }
             DialogButton("Set up", Modifier.width(110.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
             if (!LiveTv.canRead(context)) DialogButton("Import Fire TV channels", Modifier.width(280.dp)) { settingUp = true }
         }

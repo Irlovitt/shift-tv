@@ -71,6 +71,25 @@ object LiveTv {
                 }
             }
         }.onFailure { lines += "Through ADB failed: ${it.javaClass.simpleName}" }
+        // Some tuners (MediaTek's) keep channels in their own database, not Android's. Look for it.
+        runCatching {
+            val dump = SelfSetup.shell(context, "dumpsys package providers")?.firstOrNull().orEmpty()
+            val auths = Regex("\\[([\\w.;-]+)]:").findAll(dump).flatMap { it.groupValues[1].split(';') }
+                .filter { Regex("tv|channel|epg|guide|dtv|mediatek|mtk|tuner", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+                .distinct().toList()
+            lines += "Channel databases on this TV: " + auths.size
+            // One ADB connection for every query.
+            val paths = listOf("channel", "channels", "channel_list")
+            val picked = auths.take(25)
+            val outs = SelfSetup.shell(context, *picked.flatMap { a -> paths.map { "content query --uri content://$a/$it" } }.toTypedArray()).orEmpty()
+            picked.forEachIndexed { i, a ->
+                val counts = paths.mapIndexedNotNull { j, path ->
+                    val n = outs.getOrNull(i * paths.size + j).orEmpty().lineSequence().count { it.startsWith("Row:") }
+                    if (n > 0) "$path: $n" else null
+                }
+                lines += "  $a" + if (counts.isEmpty()) "" else "  \u2192 " + counts.joinToString(", ")
+            }
+        }.onFailure { lines += "Looking for channel databases failed: ${it.javaClass.simpleName}" }
         lines += "Last read: " + lastSource.ifEmpty { "not yet" }
         return lines
     }
