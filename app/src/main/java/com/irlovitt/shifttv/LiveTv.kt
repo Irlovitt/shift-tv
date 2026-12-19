@@ -77,17 +77,25 @@ object LiveTv {
             val auths = Regex("\\[([\\w.;-]+)]:").findAll(dump).flatMap { it.groupValues[1].split(';') }
                 .filter { Regex("tv|channel|epg|guide|dtv|mediatek|mtk|tuner", RegexOption.IGNORE_CASE).containsMatchIn(it) }
                 .distinct().toList()
-            lines += "Channel databases on this TV: " + auths.size
-            // One ADB connection for every query.
-            val paths = listOf("channel", "channels", "channel_list")
-            val picked = auths.take(25)
-            val outs = SelfSetup.shell(context, *picked.flatMap { a -> paths.map { "content query --uri content://$a/$it" } }.toTypedArray()).orEmpty()
-            picked.forEachIndexed { i, a ->
-                val counts = paths.mapIndexedNotNull { j, path ->
-                    val n = outs.getOrNull(i * paths.size + j).orEmpty().lineSequence().count { it.startsWith("Row:") }
-                    if (n > 0) "$path: $n" else null
+            // Only the likely ones (Amazon Live TV, the tuner, anything named channel/EPG), skipping
+            // startup and lifecycle helpers. Each is asked a few likely addresses; a refusal names the
+            // permission it wants, which is useful too.
+            val likely = auths.filter { Regex("livetv|tunerdetail|channel|epg|lineup|guide|atsctuner|tvprovider", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+                .filterNot { Regex("startup|lifecycle|workmanager|picasso|datadog", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+            lines += "Channel databases on this TV: ${auths.size}, likely: ${likely.size}"
+            val paths = listOf("", "/channel", "/channels", "/tuner", "/tunerdetails", "/programs")
+            val outs = SelfSetup.shell(context, *likely.flatMap { a -> paths.map { "content query --uri content://$a$it" } }.toTypedArray()).orEmpty()
+            likely.forEachIndexed { i, a ->
+                lines += "  $a"
+                paths.forEachIndexed { j, path ->
+                    val out = outs.getOrNull(i * paths.size + j).orEmpty()
+                    val rows = out.lineSequence().count { it.startsWith("Row:") }
+                    val note = when {
+                        rows > 0 -> "$rows rows: " + out.lineSequence().first { it.startsWith("Row:") }.take(160)
+                        else -> out.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("at ") }?.take(110) ?: "nothing"
+                    }
+                    lines += "     ${path.ifEmpty { "/" }}  $note"
                 }
-                lines += "  $a" + if (counts.isEmpty()) "" else "  \u2192 " + counts.joinToString(", ")
             }
         }.onFailure { lines += "Looking for channel databases failed: ${it.javaClass.simpleName}" }
         lines += "Last read: " + lastSource.ifEmpty { "not yet" }
