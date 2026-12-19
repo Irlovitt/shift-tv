@@ -747,10 +747,9 @@ private fun AdvancedScreen(state: ShiftState) {
                     Box(Modifier.focusRequesterIf(first, true).focusable())
                     Text(state.lastKey?.let { "Last button: $it" } ?: "Waiting for a button\u2026", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                     // What the antenna scan and the home-screen helper did, to diagnose from a photo.
-                    Text("Antenna scan", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-                    Text(Antenna.lastScan, color = QuietText)
+                    Text("Fire TV channels", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                     Text("One-press setup: " + if (SelfSetup.isSetUp(context)) "done" else "not done", color = QuietText)
-                    val channelInfo by androidx.compose.runtime.produceState(listOf("Checking Fire TV's channel list\u2026")) {
+                    val channelInfo by androidx.compose.runtime.produceState(listOf("Checking Fire TV's channel list and looking for channel databases\u2026 (this can take up to a minute)")) {
                         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LiveTv.diagnose(context) }
                     }
                     channelInfo.forEach { TestingLine(it) }
