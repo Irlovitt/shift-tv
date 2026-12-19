@@ -1,0 +1,146 @@
+# Shift TV for Linux: status and handoff
+
+Read this first if you're picking up the Linux version. Last updated 2026-12-18.
+
+## Scope of this work
+
+- **Only the Linux version:** `linux/`, plus the `display` job in `.github/workflows/build.yml`.
+- **The Fire TV app** (`app/`, Kotlin) is worked on in a separate chat. Don't change it from Linux work.
+  Some features are deliberately different on each platform. For example, HDHomeRun is Linux-only, and Fire TV
+  imports Fire TV's own channel list instead of scanning.
+- **The goal:** an old PC boots straight into Shift TV, which replaces a desktop. Match the Fire TV app's look
+  and behavior unless something here says otherwise. The project's philosophy: Shift TV is the all-in-one
+  interface; if something isn't installed, Shift TV installs and configures it for you.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `linux/shifttv-display/` | Smithay Wayland display server (Rust). Runs apps full screen, owns the Home button, reaps child processes. `--version` for update checks. Shares `shifttv-shell/src/shiftapp.rs` through `#[path]`. |
+| `linux/shifttv-shell/` | The interface (Rust + Slint 1.19, software renderer, `SLINT_BACKEND=winit-software`). |
+| `linux/session/`, `linux/install-session.sh` | **Out of date:** still the old cage + `shifttv.deb` (Compose desktop) setup. Needs replacing with shifttv-display. |
+| `linux/dev/xvfb-test.sh` | Helpers for testing in a virtual screen (see Testing). |
+| `desktop/` | The old Compose desktop build (`shifttv.deb`). Superseded by the Rust shell; not developed further. |
+| `docs/shifttv-apps.md` | The Shift TV app standard (what makes an app show up in Shift TV). |
+
+### shifttv-shell/src
+
+- `main.rs`: state, focus model (Top, Header, Rows, Sheet, Options, Pick, Rename, Hidden, Moving, Folder, Details), tabs, key handling, `rows_for(tab)`, `header_for(tab)`, the `Act` enum (Window, App, Folder, Play, Live, Media).
+- `sheet.rs`: every dialog, panel and page is a `Screen` producing a `Sheet { style, title, items }`.
+  - Styles: Panel, Dialog(w), Page, Picker, Wide.
+  - Items: Section, Text, Quiet, Note, Alert, Button, Row, Fixed, Stat, Meter, Circles, FaceButton, Card, Entry, Info, Heading, Group, Field, Dots, Progress, Big, Code, Tabs, Detail.
+  - Flows: Stay, Close, Pop(n), Then, CloseAll, Push, Replace.
+  - Hooks: `start`, `focus_after`, `frame`, `arrow`, `typing`, `key`, `back`.
+  - Sheets rebuild every frame, so background threads update an `Arc<Mutex<..>>`, and `build()` reads it (see `JellyfinConnect`, `tuners.rs`).
+- `ui.slint`: all drawing; `SheetView` maps item kinds to visuals.
+- `data.rs`: rows for each tab, Home arrangement (folders), Shift TV apps only, watched marks, `launch(act)`.
+- `settings.rs`:
+  - Profiles, parental PIN (PBKDF2, `crypto.rs`) and `key=value` settings, all in `~/.config/shifttv`.
+  - Per-profile files: `profile_file(base)`. The "default" profile keeps the plain name.
+- `layout.rs` + `editor.rs`: per-profile Home layout. Rows: pinned, apps, running, continue, servers. Each profile can move, hide, rename, set tile counts and clear Continue.
+- `screens.rs`: Quick settings, profiles, NameInput (typing; physical keyboard only), PinPad, Confirm, Picker, Movies setup, Plex/Jellyfin connect.
+- `advanced.rs`: About, About this PC, Customization, Network, Data, Permissions, Testing.
+- `network.rs` + `firewall.rs`:
+  - Wi-Fi via `nmcli` (password on stdin) and a speed test.
+  - Firewall for Flatpak apps (`shared=!network` overrides).
+  - Firewall for system services (`systemctl set-property IPAddressDeny`) through an administrator-password dialog. The password goes to `sudo -S -k` on stdin and is never saved.
+- `player.rs` + `player/shifttv.lua` + `player/input.conf`:
+  - mpv with `--idle=once`; the address is sent over the IPC socket, never argv.
+  - On-screen controls, resume (per profile), remembered audio and subtitle languages, watched marks.
+  - Fallback to the server's converted stream.
+  - USB-tuner channels set `dvbin-file` first.
+- `media.rs`, `plex.rs`, `jellyfin.rs` (also Emby), `art.rs`, `net.rs`:
+  - Media servers, behind a `Server` trait.
+  - Rows load in the background into a cache (60 s), and `media::DIRTY` redraws.
+  - `net.rs` runs `curl -K -` with the config on stdin, so tokens never appear in argv.
+  - Sign-ins live in `~/.config/shifttv/servers` (mode 0600), and only tokens are kept.
+- `livetv.rs` + `tuners.rs`: Live TV (new, see below).
+- `updates.rs`: self-update.
+  - Downloads from the GitHub "latest" release.
+  - Checks SHA-256 against GitHub's asset digest.
+  - Test-runs `--version` before swapping, then renames atomically and exits to restart.
+- `controllers.rs`, `sounds.rs`, `shiftapp.rs` (app standard + tiny JSON parser), `crypto.rs` (own SHA-256 + PBKDF2).
+
+## Done (built, CI green, tested in Xvfb unless noted)
+
+- **Home:**
+  - Folders, Shift TV apps only (Flatpak + `share/shifttv/shifttv.json` + 16:9 banner).
+  - Per-profile layout, and per-profile Continue built from per-profile resume points.
+- **Profiles and controls:** profiles, kids and locked profiles, parental PIN.
+- **Quick settings, Advanced settings, controllers, self-update.**
+- **Network page and firewall:**
+  - Apps and system services.
+  - Admin-password prompt, tested with fake `sudo` and `systemctl` in `/tmp/fakebin`.
+- **Media:**
+  - Player with controls.
+  - Plex (PIN sign-in), and Jellyfin/Emby (discovery, Quick Connect, password), tested against fake servers.
+  - Browsing and details pages.
+- **Live TV, built and unit-tested, not yet run against real hardware or a fake tuner:**
+  - Live TV tab with one row per tuner; the header button "Set up TV tuners" opens `tuners::TunerSetup`.
+  - HDHomeRun:
+    - UDP discovery on 65001 (CRC32 packet, unit-tested), or addresses in settings key `hdhomerun`.
+    - Device info from `discover.json`, the channel list from `lineup.json` (DRM channels skipped).
+    - The tuner's own scan via `lineup.post?scan=start&source=...`, with progress from `lineup_status.json`.
+    - What's on now from `api.hdhomerun.com/api/guide.php?DeviceAuth=`.
+    - Plays the HTTP stream in mpv.
+  - USB tuners:
+    - Found from `/dev/dvb/adapterN/frontend0`.
+    - Scanned with `dvbv5-scan -O ZAP` against the dtv-scan-tables ATSC and US-cable tables, saved to `~/.config/shifttv/dvb-channels-N.conf`.
+    - Played as `dvb://<N+1>@<name>` with mpv's `dvbin-file`.
+    - If `dvb-tools` or `dtv-scan-tables` is missing, the screen says to install them.
+
+## Not tested on real hardware
+
+Nearly everything has only run in Xvfb, never on a real PC. The display server has never run on DRM/KMS
+(real screen, no X).
+
+## Next, roughly in order
+
+1. **Live TV checks:**
+   - Test with a fake HDHomeRun: a tiny HTTP server serving `discover.json`, `lineup.json`, `lineup_status.json` and `lineup.post`; add its address via the tuner setup screen.
+   - Test with a fake `dvbv5-scan` in `/tmp/fakebin`.
+   - Possibly add a guide grid like Fire TV's, and free internet channels (Pluto, Samsung TV Plus playlists; see `app/.../FreeTv.kt` for sources).
+   - DVB-T (Europe) scanning needs a country table choice.
+2. **On-screen keyboard** that works with the remote. NameInput currently needs a physical keyboard; this blocks Wi-Fi passwords, server addresses and the admin password on a remote-only PC.
+3. **Media:**
+   - Music with Navidrome/Subsonic (Fire TV has `Subsonic.kt` to mirror).
+   - Network shares, and details pages and posters for local movies.
+4. **Platform:**
+   - DRM/KMS boot on real hardware.
+   - A new installer and session that start shifttv-display, replacing cage and the old deb.
+   - dmabuf/GPU, HDMI-CEC.
+   - Ask the user what PC hardware they'll use (Intel, AMD or Nvidia graphics).
+5. **Other:**
+   - Games (libretro), screensaver, per-app data use.
+   - Shift TV app install flow, plus an example Shift TV app.
+
+## Rules that matter
+
+- **Privacy:** no analytics.
+- **Secrets:**
+  - Passwords and tokens never go on command lines; use stdin.
+  - Passwords are never saved.
+  - Token files are mode 0600.
+- **Names:** "Shift TV" in anything a user sees. Internal names are `shifttv` (binaries, `~/.config/shifttv`,
+  `~/.cache/shifttv`, `share/shifttv/shifttv.json`, `X-ShiftTV-App`). Don't rename these again; the updater and
+  apps depend on them.
+- **Honesty:** remote or streaming-stick apps are never presented as running on the PC. Say plainly when
+  something failed rather than showing a fake result.
+- **CI:**
+  - The `display` job builds both binaries in a `debian:bookworm` container (glibc 2.36), so they run on older distros.
+  - Use `--locked`, and commit `Cargo.lock` changes.
+  - Everything on `main` publishes to the rolling `latest` release (`shifttv-display`, `shifttv-shell`).
+- **Working with the user:** the owner tests from photos of the screen. Keep reports short, say what was
+  and wasn't tested, and ask before anything hard to undo.
+
+## Testing
+
+```sh
+cd linux/shifttv-shell && cargo build --release && cargo test --release
+cd ../shifttv-display && cargo build --release
+source linux/dev/xvfb-test.sh && restart && shot home 60%
+```
+
+Keys: arrows, Return (OK), Escape (Back); `hold` long-presses OK for options. Use fake commands in
+`/tmp/fakebin` (it's first on PATH for the display server) to test flows that need sudo, nmcli, systemctl,
+dvbv5-scan and so on.
