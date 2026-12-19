@@ -66,6 +66,35 @@ object Antenna {
     /** What the last scan attempt did, for Advanced → Testing. */
     @Volatile var lastScan: String = "Not tried since Shift TV started"
 
+    /** What the last tuning test did, for Advanced → Testing. */
+    @Volatile var lastTune: String = ""
+
+    /**
+     * Tuning test: opens an antenna player, then types a channel number (5.1 or 5-1) with the
+     * remote's number keys over one-press setup's ADB link. [player] is "firetv" (Fire TV's Live
+     * TV player, on its last channel) or "tuner" (the tuner input itself); [separator] is the key
+     * between the main and sub number.
+     */
+    fun tuneTest(context: Context, number: String, player: String, separator: String) {
+        HomeTakeover.visiting(context)
+        val tuner = tuner(context)
+        val opened = when (player) {
+            "firetv" -> start(context, Intent(Intent.ACTION_VIEW)
+                .setDataAndType(android.net.Uri.parse("content://android.media.tv/channel/2147483647"), "vnd.android.cursor.item/channel")
+                .setPackage("com.amazon.tv.livetv"))
+            else -> tuner != null && start(context, Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(tuner.id)))
+        }
+        lastTune = "$number with ${if (player == "firetv") "Fire TV's player" else "the tuner input (${tuner?.id})"}, separator $separator: " +
+            if (opened) "player opened" else "player didn't open"
+        if (!opened) return
+        Thread {
+            android.os.SystemClock.sleep(4_000)
+            val keys = number.trim().map { c -> if (c.isDigit()) "KEYCODE_$c" else separator }.filter { it.isNotEmpty() }
+            val out = SelfSetup.shell(context, "input keyevent ${keys.joinToString(" ")}")
+            lastTune += if (out == null) "; ADB didn't answer (is ADB debugging on?)" else "; typed ${keys.joinToString(" ") { it.removePrefix("KEYCODE_") }}"
+        }.start()
+    }
+
     /** Tuner inputs this TV offers, for Advanced → Testing. */
     fun describeInputs(context: Context): List<String> = inputs(context).map {
         "${label(context, it)} (${it.id})" + (if (isSystem(context, it)) "" else ", an app") + (if (it in builtIn(context)) ", tuner" else "")

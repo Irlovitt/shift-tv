@@ -746,6 +746,22 @@ private fun AdvancedScreen(state: ShiftState) {
                     Text("Press any button on the remote or a controller. If it reaches Shift TV, it shows here.", color = QuietText)
                     Box(Modifier.focusRequesterIf(first, true).focusable())
                     Text(state.lastKey?.let { "Last button: $it" } ?: "Waiting for a button\u2026", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                    // Can Shift TV pick an antenna channel by typing its number? (The guide by ZIP code needs this.)
+                    Text("Antenna tuning test", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                    Text("Enter a channel you get with your antenna (like 5.1), then try each way. Watch whether the TV switches to that channel, then press Back to return.", color = QuietText)
+                    var tuneNumber by remember { mutableStateOf("") }
+                    var askingNumber by remember { mutableStateOf(false) }
+                    DialogButton(if (tuneNumber.isBlank()) "Enter a channel number" else "Channel: $tuneNumber (change)") { askingNumber = true }
+                    if (tuneNumber.isNotBlank()) {
+                        listOf(
+                            Triple("1. Fire TV's player, 5.1 typed with a dot", "firetv", "KEYCODE_PERIOD"),
+                            Triple("2. Fire TV's player, 5-1 typed with a dash", "firetv", "KEYCODE_MINUS"),
+                            Triple("3. The tuner itself, with a dot", "tuner", "KEYCODE_PERIOD"),
+                            Triple("4. The tuner itself, with a dash", "tuner", "KEYCODE_MINUS"),
+                        ).forEach { (label, player, sep) -> DialogButton(label) { Antenna.tuneTest(context, tuneNumber, player, sep) } }
+                    }
+                    if (Antenna.lastTune.isNotBlank()) TestingLine("Last try: " + Antenna.lastTune)
+                    if (askingNumber) NameDialog("Channel number (like 5.1)", tuneNumber, onDone = { tuneNumber = it.trim(); askingNumber = false }, onDismiss = { askingNumber = false }, maxLength = 8)
                     // What the antenna scan and the home-screen helper did, to diagnose from a photo.
                     Text("Fire TV channels", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                     Text("One-press setup: " + if (SelfSetup.isSetUp(context)) "done" else "not done", color = QuietText)
