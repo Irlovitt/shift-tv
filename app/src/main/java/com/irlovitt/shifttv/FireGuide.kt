@@ -37,8 +37,17 @@ object FireGuide {
 
     // ------------------------------------------------------------------ reading the screen
 
+    /** The app on screen at the last read. */
+    @Volatile private var onScreen = ""
+
+    /** True while Fire TV's Live TV is in front; false once someone leaves it (Back, Home). */
+    private fun inLiveTv() = onScreen == LIVE_TV
+
+    private const val LIVE_TV = "com.amazon.tv.livetv"
+
     private fun dump(c: Context): List<Node> {
         val xml = SelfSetup.shell(c, "uiautomator dump /data/local/tmp/shifttv-ui.xml >/dev/null 2>&1; cat /data/local/tmp/shifttv-ui.xml")?.firstOrNull().orEmpty()
+        onScreen = Regex(" package=\"([^\"]+)\"").find(xml)?.groupValues?.get(1).orEmpty()
         return Regex("<node [^>]*>").findAll(xml).mapNotNull { m ->
             val tag = m.value
             fun attr(n: String) = Regex(" $n=\"([^\"]*)\"").find(tag)?.groupValues?.get(1).orEmpty()
@@ -146,14 +155,17 @@ object FireGuide {
             status = "Opening Fire TV's guide\u2026"
             if (!openGuide(c)) { status = "Fire TV's Live TV didn't open."; onDone(0); return }
             val found = linkedMapOf<String, Row>()
+            var stopped = false
             // Read, move down a page, read again, until nothing new; then the same going up.
             for (dir in listOf("KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_UP")) {
+                if (stopped) break
                 var stale = 0
                 repeat(60) {
                     if (stale >= 2) return@repeat
                     val before = found.size
                     val nodes = dump(c)
-                    if (nodes.isEmpty()) { stale = 99; return@repeat }
+                    // Someone left Fire TV's guide: stop pressing keys at once.
+                    if (nodes.isEmpty() || !inLiveTv()) { stale = 99; stopped = true; return@repeat }
                     rows(nodes).forEach { r -> found.merge(r.number, r) { old, new -> if (old.programs.size >= new.programs.size) old else new } }
                     status = "Reading Fire TV's guide\u2026 ${found.size} antenna channels so far"
                     stale = if (found.size == before) stale + 1 else 0
@@ -161,7 +173,10 @@ object FireGuide {
                     SystemClock.sleep(1_200)
                 }
             }
-            backToShift(c)
+            if (stopped) {
+                status = "The import stopped because Fire TV's guide was closed. Choose Update Fire TV channels again and don't press anything until Shift TV comes back."
+                if (found.size < 3) { onDone(0); return }
+            } else backToShift(c)
             if (found.isEmpty()) {
                 status = "No antenna channels found in Fire TV's guide. Is ADB debugging on, and does Fire TV's Live TV show channels?"
                 onDone(0); return
@@ -224,6 +239,7 @@ object FireGuide {
                 val target = order(number)
                 repeat(80) {
                     val nodes = dump(c)
+                    if (!inLiveTv()) { status = "Stopped: Fire TV's guide was closed."; return@Thread }
                     val focus = nodes.filter { it.focused }.maxByOrNull { (it.x2 - it.x1) * (it.y2 - it.y1) } ?: run { key(c, "KEYCODE_DPAD_DOWN"); return@repeat }
                     val here = nodes.filter { NUMBER.matches(it.text) }.minByOrNull { kotlin.math.abs(it.cy - focus.cy) } ?: return@Thread
                     val diff = target - order(here.text)
