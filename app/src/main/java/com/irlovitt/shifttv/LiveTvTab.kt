@@ -68,8 +68,8 @@ fun LiveTvTab(refreshKey: Int) {
     val data by produceState<Pair<List<TvChannel>, Map<Long, List<TvProgram>>>?>(initialValue = null, reload, refreshKey) {
         value = withContext(Dispatchers.IO) {
             val antenna = prefs.getBoolean("livetv_antenna", true)
-            val fire = if (antenna) runCatching { LiveTv.channels(context) }.getOrDefault(emptyList()) else emptyList()
-            val firePrograms = runCatching { LiveTv.programs(context) }.getOrDefault(emptyMap())
+            val fire = if (antenna) runCatching { LiveTv.channels(context) }.getOrDefault(emptyList()) + FireGuide.channels(context) else emptyList()
+            val firePrograms = runCatching { LiveTv.programs(context) }.getOrDefault(emptyMap()) + FireGuide.programs(context)
             val free = runCatching { FreeTv.channels(context) }.getOrDefault(emptyList())
             val freePrograms = runCatching { FreeTv.programs(context, free) }.getOrDefault(emptyMap())
             // Playlists sometimes list the same channel twice; two rows with one id crash the guide's list.
@@ -95,7 +95,10 @@ fun LiveTvTab(refreshKey: Int) {
             // Until Shift TV can read the tuner's own channel list: open the TV's antenna player.
             DialogButton("Watch antenna TV", Modifier.width(220.dp)) { Antenna.watch(context) }
             DialogButton("Set up", Modifier.width(110.dp)) { prefs.edit().putBoolean("livetv_setup_done", false).apply(); setupDone = false }
-            if (!LiveTv.canRead(context)) DialogButton("Import Fire TV channels", Modifier.width(280.dp)) { settingUp = true }
+            DialogButton(if (FireGuide.busy) "Reading Fire TV's guide\u2026" else "Update Fire TV channels", Modifier.width(300.dp)) {
+                if (!SelfSetup.isSetUp(context)) settingUp = true
+                else if (!FireGuide.busy) Thread { FireGuide.import(context) { reload++ } }.start()
+            }
         }
         // Services in the guide: pick one to show only its channels.
         val sources = data?.first?.map { it.source }?.distinct().orEmpty()
@@ -118,7 +121,7 @@ fun LiveTvTab(refreshKey: Int) {
             ) {
                 Text("No channels found yet", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text(
-                    (if (!LiveTv.canRead(context)) "Fire TV keeps its channel list private. Choose Import Fire TV channels so Shift TV can read it.\n" else "") +
+                    (if (FireGuide.importedAt(context) == 0L) "Choose Update Fire TV channels to bring in your antenna channels from Fire TV's guide.\n" else "") +
                         "No Fire TV channels yet? Scan in Fire TV's own settings (Settings → Live TV → Channel Scan), then choose Refresh.\n" +
                         "Free channels (Pluto TV, Samsung TV Plus) need an internet connection; choose Free channels to turn sources on or add your own playlist.",
                     color = QuietText,
@@ -129,8 +132,8 @@ fun LiveTvTab(refreshKey: Int) {
                 val (allChannels, programs) = d
                 // Free channels load without help, so a list without antenna channels usually means
                 // Shift TV can't read Fire TV's private channel list yet: say so, with the fix.
-                if (!LiveTv.canRead(context) && allChannels.none { it.source == LiveTv.FIRE_TV }) Text(
-                    "Your Fire TV channels (antenna) aren't listed yet. Fire TV keeps its channel list private: choose Import Fire TV channels to bring them in.",
+                if (allChannels.none { it.source == LiveTv.FIRE_TV }) Text(
+                    "Your Fire TV channels (antenna) aren't listed yet. Choose Update Fire TV channels: Shift TV reads them from Fire TV's guide (under a minute).",
                     color = Accent, style = MaterialTheme.typography.bodyMedium,
                 )
                 val channels = (if (filter == null) allChannels else allChannels.filter { it.source == filter })
@@ -367,42 +370,43 @@ private fun LiveTvSetup(onDone: () -> Unit) {
                 }
             }
             2 -> {
-                // Fire TV may already have antenna channels (its own scan, or one before): look first,
-                // and only ask for a scan when there are none.
+                // Fire TV keeps its channel database private, so Shift TV reads Fire TV's guide off the
+                // screen (FireGuide). Needs one-press setup (ADB).
                 var found by remember { mutableStateOf<Int?>(null) }
                 var check by remember { mutableIntStateOf(0) }
-                val canRead = remember(version) { LiveTv.canRead(context) }
-                androidx.compose.runtime.LaunchedEffect(check, canRead) {
+                var importing by remember { mutableStateOf(FireGuide.busy) }
+                var progress by remember { mutableStateOf(FireGuide.status) }
+                val ready = remember(version) { SelfSetup.isSetUp(context) }
+                androidx.compose.runtime.LaunchedEffect(check, ready) {
                     found = null
-                    found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching { LiveTv.channels(context).count { it.source == LiveTv.FIRE_TV } }.getOrDefault(0)
-                    }
+                    found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { FireGuide.channels(context).size }
                 }
+                androidx.compose.runtime.LaunchedEffect(importing) {
+                    while (importing) { progress = FireGuide.status; kotlinx.coroutines.delay(1_000); if (!FireGuide.busy) { importing = false; check++ } }
+                    progress = FireGuide.status
+                }
+                Text("Import your Fire TV channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 when {
-                    !canRead -> {
-                        Text("Import your Fire TV channels", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                        Text("Bring in the antenna channels Fire TV has already scanned, so they're in the same guide as everything else. Fire TV keeps its channel list private, so this needs one-press setup once: turn on ADB debugging in Settings → My Fire TV → Developer options, choose Import, and choose OK when the TV asks to allow debugging (tick Always allow).", color = QuietText)
-                        DialogButton("Import Fire TV channels", Modifier.focusRequesterIf(first, true)) { settingUp = true }
+                    !ready -> {
+                        Text("Shift TV reads your antenna channels and what's on from Fire TV's own guide, so you don't scan twice. This needs one-press setup once: turn on ADB debugging in Settings → My Fire TV → Developer options, choose Set up, and choose OK when the TV asks to allow debugging (tick Always allow).", color = QuietText)
+                        DialogButton("Set up with one press", Modifier.focusRequesterIf(first, true)) { settingUp = true }
                         DialogButton("Skip for now") { step = 3 }
                     }
-                    found == null -> {
-                        Text("Looking for antenna channels\u2026", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                        DialogButton("Skip", Modifier.focusRequesterIf(first, true)) { step = 3 }
+                    importing -> {
+                        Text("Fire TV's guide will be on screen for up to a minute while Shift TV reads it. Don't press anything; Shift TV comes back by itself.", color = QuietText)
+                        Text(progress, color = Accent)
                     }
+                    found == null -> Text("Checking\u2026", color = QuietText)
                     found!! > 0 -> {
-                        Text("Fire TV channels imported", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                        Text("$found channels from Fire TV's last antenna scan are in your guide under Fire TV channels. To add stations later, scan in Fire TV's settings (Settings → Live TV → Channel Scan) and choose Refresh in Live TV.", color = QuietText)
+                        Text("$found Fire TV channels are in your guide, with what's on. To refresh them later (new stations, more listings), choose Update Fire TV channels in Live TV.", color = QuietText)
+                        if (progress.isNotBlank()) Text(progress, color = Accent)
                         DialogButton("Next", Modifier.focusRequesterIf(first, true)) { step = 3 }
+                        DialogButton("Import again") { importing = true; Thread { FireGuide.import(context) }.start() }
                     }
                     else -> {
-                        Text("No Fire TV channels found", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                        Text(
-                            "Shift TV can read Fire TV's channel list, but it has no antenna channels in it.\n" +
-                                "Scan in Fire TV's own settings (Settings → Live TV → Channel Scan), come back here and choose Check again. " +
-                                "If Fire TV's Live TV shows channels and this still finds none, send a photo of Advanced → Testing.",
-                            color = QuietText,
-                        )
-                        DialogButton("Check again", Modifier.focusRequesterIf(first, true)) { check++ }
+                        Text("Shift TV opens Fire TV's guide, reads your antenna channels and what's on, then comes back. It takes up to a minute. If Fire TV hasn't scanned for channels yet, do that first in Settings → Live TV → Channel Scan.", color = QuietText)
+                        if (progress.isNotBlank()) Text(progress, color = Accent)
+                        DialogButton("Import Fire TV channels", Modifier.focusRequesterIf(first, true)) { importing = true; Thread { FireGuide.import(context) }.start() }
                         DialogButton("Skip") { step = 3 }
                     }
                 }

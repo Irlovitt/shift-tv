@@ -224,6 +224,11 @@ object LiveTv {
 
     /** Watches a channel: antenna channels play inside Shift; app channels open their app on that channel. */
     fun watch(context: Context, channel: TvChannel) {
+        // Antenna channels read from Fire TV's guide: Fire TV's guide changes to them.
+        if (FireGuide.isImported(channel)) {
+            FireGuide.play(context, channel.number)
+            return
+        }
         if (channel.stream != null) {
             StreamPlayerActivity.start(context, channel)
             return
