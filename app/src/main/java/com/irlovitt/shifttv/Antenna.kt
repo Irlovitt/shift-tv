@@ -79,6 +79,7 @@ object Antenna {
         HomeTakeover.visiting(context)
         val tuner = tuner(context)
         val opened = when (player) {
+            "shifttv" -> tuner != null && runCatching { LiveTvActivity.startTuner(context, tuner.id) }.isSuccess
             "firetv" -> start(context, Intent(Intent.ACTION_VIEW)
                 .setDataAndType(android.net.Uri.parse("content://android.media.tv/channel/2147483647"), "vnd.android.cursor.item/channel")
                 .setPackage("com.amazon.tv.livetv"))
@@ -97,7 +98,7 @@ object Antenna {
             }
         }
         val note = lastTune.takeIf { player == "tuner" && it.startsWith("player:") }?.let { " ($it)" }.orEmpty()
-        lastTune = "$number with ${if (player == "firetv") "Fire TV's player" else "the tuner input (${tuner?.id})"}, separator $separator: " +
+        lastTune = "$number with ${when (player) { "firetv" -> "Fire TV's player"; "shifttv" -> "Shift TV's own player"; else -> "the tuner input (${tuner?.id})" }}, separator $separator: " +
             (if (opened) "player opened" else "player didn't open") + note
         if (!opened) return
         Thread {

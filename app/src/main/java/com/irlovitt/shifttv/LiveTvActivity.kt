@@ -48,6 +48,22 @@ class LiveTvActivity : ComponentActivity() {
             addView(tv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(banner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         })
+        // Passthrough: the antenna tuner itself, in Shift TV's own player. Keys (numbers, channel
+        // up/down) go to the tuner, which picks the channel; Shift TV can't read its channel list.
+        val passthrough = intent.getStringExtra(EXTRA_PASSTHROUGH)
+        if (passthrough != null) {
+            this.passthrough = true
+            tv.setCallback(object : TvView.TvInputCallback() {
+                override fun onConnectionFailed(inputId: String) { status = "couldn't connect to the tuner"; showBanner("Couldn't connect to the antenna tuner.") }
+                override fun onDisconnected(inputId: String) { status = "tuner disconnected" }
+                override fun onVideoAvailable(inputId: String) { status = "picture on"; showBanner("Antenna") }
+                override fun onVideoUnavailable(inputId: String, reason: Int) { status = "no picture (reason $reason)"; showBanner("No picture yet (reason $reason)") }
+            })
+            status = "tuning"
+            runCatching { tv.tune(passthrough, TvContract.buildChannelUriForPassthroughInput(passthrough)) }
+                .onFailure { status = "tune failed: ${it.javaClass.simpleName}"; showBanner("The tuner couldn't be opened here.") }
+            return
+        }
         tv.setCallback(object : TvView.TvInputCallback() {
             override fun onConnectionFailed(inputId: String) = fallBack()
             override fun onDisconnected(inputId: String) = fallBack()
@@ -123,7 +139,17 @@ class LiveTvActivity : ComponentActivity() {
         showInfo(c)
     }
 
+    private var passthrough = false
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Passthrough: everything but Back and Home goes to the tuner (number entry, channel up/down).
+        if (passthrough && event.keyCode != KeyEvent.KEYCODE_BACK && event.keyCode != KeyEvent.KEYCODE_HOME) {
+            val keyName = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+            if (event.action == KeyEvent.ACTION_DOWN) keys = (keys + " " + keyName).takeLast(60)
+            val taken = tv.dispatchKeyEvent(event)
+            if (event.action == KeyEvent.ACTION_DOWN) status = (status.substringBefore(";")) + "; last key $keyName " + if (taken) "taken by the tuner" else "ignored by the tuner"
+            return true
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { step(1); return true }
@@ -145,6 +171,17 @@ class LiveTvActivity : ComponentActivity() {
         const val EXTRA_CHANNEL_ID = "channel_id"
         const val EXTRA_INPUT_ID = "input_id"
         const val EXTRA_NAME = "name"
+        const val EXTRA_PASSTHROUGH = "passthrough"
+
+        /** What the tuner in Shift TV's own player did, for Advanced → Testing. */
+        @Volatile var status = ""
+        @Volatile var keys = ""
+
+        /** The antenna tuner in Shift TV's own player. */
+        fun startTuner(context: Context, inputId: String) {
+            status = ""; keys = ""
+            context.startActivity(Intent(context, LiveTvActivity::class.java).putExtra(EXTRA_PASSTHROUGH, inputId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
 
         fun start(context: Context, channel: TvChannel) {
             context.startActivity(

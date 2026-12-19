@@ -758,9 +758,12 @@ private fun AdvancedScreen(state: ShiftState) {
                             Triple("2. Fire TV's player, 5-1 typed with a dash", "firetv", "KEYCODE_MINUS"),
                             Triple("3. The tuner itself, with a dot", "tuner", "KEYCODE_PERIOD"),
                             Triple("4. The tuner itself, with a dash", "tuner", "KEYCODE_MINUS"),
+                            Triple("5. Shift TV's own player, with a dot", "shifttv", "KEYCODE_PERIOD"),
+                            Triple("6. Shift TV's own player, with a dash", "shifttv", "KEYCODE_MINUS"),
                         ).forEach { (label, player, sep) -> DialogButton(label) { Antenna.tuneTest(context, tuneNumber, player, sep) } }
                     }
                     if (Antenna.lastTune.isNotBlank()) TestingLine("Last try: " + Antenna.lastTune)
+                    if (LiveTvActivity.status.isNotBlank()) TestingLine("Shift TV's player: " + LiveTvActivity.status + (if (LiveTvActivity.keys.isNotBlank()) "; keys:" + LiveTvActivity.keys else ""))
                     Text("Guide reading test", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
                     Text("Opens Fire TV's Live TV and its guide, and reads the guide's text. Wait about 15 seconds, press Back to return here, then scroll down to see what it read.", color = QuietText)
                     DialogButton("Read Fire TV's guide") { Antenna.guideReadTest(context) }
