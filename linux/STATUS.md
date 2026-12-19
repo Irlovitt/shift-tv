@@ -12,6 +12,17 @@ Read this first if you're picking up the Linux version. Last updated 2026-12-18.
   and behavior unless something here says otherwise. The project's philosophy: Shift TV is the all-in-one
   interface; if something isn't installed, Shift TV installs and configures it for you.
 
+## Keeping in sync with the Fire TV version
+
+The Fire TV app is the reference for how Shift TV looks and behaves. When building a Linux feature, read
+the matching Fire TV file first and mirror its screens, wording and behavior. `docs/feature-parity.md` maps
+every feature to its Fire TV and Linux files and says where each version stands.
+
+- **Before starting a feature:** check its row in `docs/feature-parity.md`, then read the Fire TV files it names.
+- **After finishing:** update the row (Linux column and notes) in the same commit.
+- **Pull first:** run `git pull` before starting. The Fire TV chat commits to the same repo and updates the same table.
+- **Platform differences are deliberate where the table says "Fire TV only" or "Linux only".** Don't port those.
+
 ## Layout
 
 | Path | What it is |
