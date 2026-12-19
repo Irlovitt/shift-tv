@@ -22,9 +22,13 @@ import java.util.Locale
  * change channel). If Amazon changes its guide's layout, this needs updating.
  */
 object FireGuide {
-    data class Node(val text: String, val x1: Int, val y1: Int, val x2: Int, val y2: Int, val focused: Boolean) {
+    data class Node(val text: String, val x1: Int, val y1: Int, val x2: Int, val y2: Int, val focused: Boolean, val selected: Boolean = false) {
         val cy get() = (y1 + y2) / 2
     }
+
+    /** Steps of the last channel change, for Advanced → Testing. */
+    val log = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private fun note(s: String) { log += s; while (log.size > 25) log.removeAt(0) }
 
     /** What the import or channel change is doing, for the screen that started it. */
     @Volatile var status: String = ""
@@ -53,7 +57,7 @@ object FireGuide {
             fun attr(n: String) = Regex(" $n=\"([^\"]*)\"").find(tag)?.groupValues?.get(1).orEmpty()
             val text = attr("text").ifBlank { attr("content-desc") }.let(::unescape).trim()
             val b = Regex("\\[(\\d+),(\\d+)]\\[(\\d+),(\\d+)]").find(attr("bounds"))?.groupValues ?: return@mapNotNull null
-            Node(text, b[1].toInt(), b[2].toInt(), b[3].toInt(), b[4].toInt(), attr("focused") == "true")
+            Node(text, b[1].toInt(), b[2].toInt(), b[3].toInt(), b[4].toInt(), attr("focused") == "true", attr("selected") == "true")
         }.toList()
     }
 
@@ -166,7 +170,15 @@ object FireGuide {
                     val nodes = dump(c)
                     // Someone left Fire TV's guide: stop pressing keys at once.
                     if (nodes.isEmpty() || !inLiveTv()) { stale = 99; stopped = true; return@repeat }
-                    rows(nodes).forEach { r -> found.merge(r.number, r) { old, new -> if (old.programs.size >= new.programs.size) old else new } }
+                    rows(nodes).forEach { r ->
+                        found.merge(r.number, r) { old, new ->
+                            // Combine every read of this row; a show seen twice keeps one copy.
+                            val all = (old.programs + new.programs).sortedBy { it.start }
+                            val merged = mutableListOf<TvProgramText>()
+                            all.forEach { p -> if (merged.none { it.title == p.title && kotlin.math.abs(it.start - p.start) < 20 * 60_000 }) merged += p }
+                            Row(old.number, old.name.ifBlank { new.name }, merged)
+                        }
+                    }
                     status = "Reading Fire TV's guide\u2026 ${found.size} antenna channels so far"
                     stale = if (found.size == before) stale + 1 else 0
                     key(c, *Array(5) { dir })
@@ -237,12 +249,19 @@ object FireGuide {
                 status = "Changing to $number\u2026"
                 if (!openGuide(c)) { status = "Fire TV's Live TV didn't open."; return@Thread }
                 val target = order(number)
-                repeat(80) {
+                log.clear(); note("Change to $number")
+                repeat(60) { step ->
                     val nodes = dump(c)
-                    if (!inLiveTv()) { status = "Stopped: Fire TV's guide was closed."; return@Thread }
-                    val focus = nodes.filter { it.focused }.maxByOrNull { (it.x2 - it.x1) * (it.y2 - it.y1) } ?: run { key(c, "KEYCODE_DPAD_DOWN"); return@repeat }
-                    val here = nodes.filter { NUMBER.matches(it.text) }.minByOrNull { kotlin.math.abs(it.cy - focus.cy) } ?: return@Thread
+                    if (!inLiveTv()) { note("Fire TV's guide isn't on screen (showing $onScreen); stopped"); status = "Stopped: Fire TV's guide was closed."; return@Thread }
+                    val numbers = nodes.filter { NUMBER.matches(it.text) }
+                    // The highlighted spot: focused, else selected; the biggest such box.
+                    val focus = (nodes.filter { it.focused }.ifEmpty { nodes.filter { it.selected } })
+                        .filter { it.y2 - it.y1 < 400 }.maxByOrNull { (it.x2 - it.x1) * (it.y2 - it.y1) }
+                    if (step < 3) note("read ${nodes.size} items, numbers ${numbers.joinToString(",") { it.text }.take(80)}; highlight ${focus?.let { "'${it.text.take(30)}' at y${it.y1}-${it.y2}" } ?: "none found"}")
+                    if (focus == null || numbers.isEmpty()) { SystemClock.sleep(1_000); return@repeat }
+                    val here = numbers.minByOrNull { kotlin.math.abs(it.cy - focus.cy) }!!
                     val diff = target - order(here.text)
+                    note("on ${here.text}" + when { diff == 0 -> ", pressing OK"; diff > 0 -> ", down"; else -> ", up" })
                     when {
                         diff == 0 -> { key(c, "KEYCODE_DPAD_CENTER"); status = "Playing $number."; return@Thread }
                         diff > 0 -> key(c, "KEYCODE_DPAD_DOWN")
@@ -250,6 +269,7 @@ object FireGuide {
                     }
                     SystemClock.sleep(350)
                 }
+                note("gave up after 60 tries")
                 status = "Couldn't find $number in Fire TV's guide."
             } finally {
                 busy = false
