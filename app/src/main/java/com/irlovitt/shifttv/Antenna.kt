@@ -82,10 +82,23 @@ object Antenna {
             "firetv" -> start(context, Intent(Intent.ACTION_VIEW)
                 .setDataAndType(android.net.Uri.parse("content://android.media.tv/channel/2147483647"), "vnd.android.cursor.item/channel")
                 .setPackage("com.amazon.tv.livetv"))
-            else -> tuner != null && start(context, Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(tuner.id)))
+            // Handed to Android, the tuner's address opens Live TV's setup. Sent over ADB straight to
+            // Amazon's input player, it plays the antenna (found by another Fire TV launcher project).
+            else -> tuner != null && run {
+                val uri = TvContract.buildChannelUriForPassthroughInput(tuner.id).toString()
+                val out = SelfSetup.shell(context,
+                    "am start -a android.intent.action.VIEW -d '$uri' -n com.amazon.tv.inputpreference.service/com.amazon.tv.inputpreference.player.PassthroughPlayerActivity")?.firstOrNull()
+                if (out == null || out.contains("Error", true) || out.contains("Exception", true)) {
+                    // Fallback: the same address over ADB without naming the player.
+                    val out2 = SelfSetup.shell(context, "am start -a android.intent.action.VIEW -d '$uri'")?.firstOrNull()
+                    lastTune = "player: ${out?.lines()?.lastOrNull { it.isNotBlank() }?.take(90)}; fallback: ${out2?.lines()?.lastOrNull { it.isNotBlank() }?.take(90)}"
+                    out2 != null && !out2.contains("Error", true)
+                } else true
+            }
         }
+        val note = lastTune.takeIf { player == "tuner" && it.startsWith("player:") }?.let { " ($it)" }.orEmpty()
         lastTune = "$number with ${if (player == "firetv") "Fire TV's player" else "the tuner input (${tuner?.id})"}, separator $separator: " +
-            if (opened) "player opened" else "player didn't open"
+            (if (opened) "player opened" else "player didn't open") + note
         if (!opened) return
         Thread {
             android.os.SystemClock.sleep(4_000)
