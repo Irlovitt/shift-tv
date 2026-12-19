@@ -95,6 +95,39 @@ object Antenna {
         }.start()
     }
 
+    /** What the guide-reading test found, for Advanced → Testing. */
+    @Volatile var lastGuideRead: List<String> = emptyList()
+
+    /**
+     * Guide-reading test: opens Fire TV's Live TV player, presses the Guide key, and reads the
+     * screen's text over ADB (uiautomator, what screen readers see). If Fire TV's guide is readable,
+     * Shift TV can build its antenna list (and listings) from Fire TV's own scan.
+     */
+    fun guideReadTest(context: Context) {
+        HomeTakeover.visiting(context)
+        lastGuideRead = listOf("Opening Fire TV's player\u2026")
+        val opened = start(context, Intent(Intent.ACTION_VIEW)
+            .setDataAndType(android.net.Uri.parse("content://android.media.tv/channel/2147483647"), "vnd.android.cursor.item/channel")
+            .setPackage("com.amazon.tv.livetv"))
+        if (!opened) { lastGuideRead = listOf("Fire TV's player didn't open."); return }
+        Thread {
+            android.os.SystemClock.sleep(5_000)
+            val out = mutableListOf<String>()
+            // Two tries: the Guide key, then the Menu key if the guide didn't come up.
+            for (key in listOf("KEYCODE_GUIDE", "KEYCODE_MENU")) {
+                SelfSetup.shell(context, "input keyevent $key")
+                android.os.SystemClock.sleep(4_000)
+                val dump = SelfSetup.shell(context, "uiautomator dump /data/local/tmp/shifttv-ui.xml >/dev/null 2>&1; cat /data/local/tmp/shifttv-ui.xml")?.firstOrNull().orEmpty()
+                val texts = Regex(" (?:text|content-desc)=\"([^\"]+)\"").findAll(dump).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.distinct().toList()
+                val pkg = Regex(" package=\"([^\"]+)\"").find(dump)?.groupValues?.get(1) ?: "?"
+                out += "After $key: screen from $pkg, ${texts.size} pieces of text" + if (dump.isBlank()) " (nothing read; ADB may be off)" else ""
+                texts.take(40).forEach { out += "  $it" }
+                if (texts.size > 15) break
+            }
+            lastGuideRead = out
+        }.start()
+    }
+
     /** Tuner inputs this TV offers, for Advanced → Testing. */
     fun describeInputs(context: Context): List<String> = inputs(context).map {
         "${label(context, it)} (${it.id})" + (if (isSystem(context, it)) "" else ", an app") + (if (it in builtIn(context)) ", tuner" else "")

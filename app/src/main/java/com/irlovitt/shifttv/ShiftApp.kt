@@ -761,6 +761,10 @@ private fun AdvancedScreen(state: ShiftState) {
                         ).forEach { (label, player, sep) -> DialogButton(label) { Antenna.tuneTest(context, tuneNumber, player, sep) } }
                     }
                     if (Antenna.lastTune.isNotBlank()) TestingLine("Last try: " + Antenna.lastTune)
+                    Text("Guide reading test", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
+                    Text("Opens Fire TV's Live TV and its guide, and reads the guide's text. Wait about 15 seconds, press Back to return here, then scroll down to see what it read.", color = QuietText)
+                    DialogButton("Read Fire TV's guide") { Antenna.guideReadTest(context) }
+                    Antenna.lastGuideRead.forEach { TestingLine(it) }
                     if (askingNumber) NameDialog("Channel number (like 5.1)", tuneNumber, onDone = { tuneNumber = it.trim(); askingNumber = false }, onDismiss = { askingNumber = false }, maxLength = 8)
                     // What the antenna scan and the home-screen helper did, to diagnose from a photo.
                     Text("Fire TV channels", color = Accent, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
