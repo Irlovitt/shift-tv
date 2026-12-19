@@ -35,7 +35,7 @@ Status words:
 | Music: files, Navidrome/Subsonic, radio | Done (`MusicTab.kt`, `Subsonic.kt`, `Radio.kt`) | Partial (local files) | |
 | Live TV: free channels (Pluto, Samsung TV Plus, playlists) | Done (`FreeTv.kt`, `LiveTvTab.kt`) | Not yet | |
 | Live TV: guide grid | Done (`LiveTvTab.kt`) | Not yet (rows with "on now") | |
-| Live TV: TV's own antenna channels | Fire TV only: imports Fire TV's channel list (`LiveTv.kt`); no scanning in Shift TV | n/a | Being fixed: the MediaTek tuner keeps its channels outside Android's list (empty even via ADB); Watch antenna TV opens the TV's player meanwhile |
+| Live TV: TV's own antenna channels | Fire TV only: Fire OS keeps its channel database private, so `FireGuide.kt` reads Fire TV's guide over ADB (uiautomator) for channels and listings, and changes channel through Fire TV's guide. No scanning in Shift TV | n/a | Untested on the TV yet |
 | Live TV: HDHomeRun | Linux only (removed from Fire TV on purpose) | Done, untested (`livetv.rs`, `tuners.rs`) | |
 | Live TV: USB tuners | n/a | Done, untested (`livetv.rs`, `tuners.rs`) | `dvb-tools`, `dtv-scan-tables` |
 | Games: emulation, controllers | Done (`GamesTab.kt`, `GameActivity.kt`, `Cores.kt`, `Controllers.kt`) | Partial (controllers only) | |
