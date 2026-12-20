@@ -19,7 +19,7 @@ Status words:
 | Profiles, kids/locked, parental PIN | Done (`Profiles.kt`, `Store.kt`) | Done (`settings.rs`, `crypto.rs`) | |
 | Quick settings (Close quick settings) | Done (`QuickPanel.kt`) | Done (`screens.rs`) | |
 | Exit Shift TV button | Fire TV only (`QuickPanel.kt`) | n/a | Linux *is* the session |
-| Replacing the Amazon home screen | Fire TV only (`HomeTakeover.kt`) | n/a | |
+| Replacing the Amazon home screen | Fire TV only (`HomeTakeover.kt`): accessibility helper; on Fire OS 14 (helper refused) Shift TV as real home via ADB, else a usage-access watcher service | n/a | Fire OS 14 routes untested |
 | One-press setup (ADB to itself) | Fire TV only (`SelfSetup.kt`) | n/a | |
 | Advanced settings: About, Customization, Network, Data, Permissions, Testing | Done (`ShiftApp.kt`, `DataPage.kt`) | Done (`advanced.rs`) | |
 | Network page, speed test, Wi-Fi | Done (`NetworkScreen.kt`, `SpeedTest.kt`, `NetInfo.kt`) | Done (`network.rs`) | |
