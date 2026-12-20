@@ -69,14 +69,20 @@ object SelfSetup {
 
     /** Runs shell commands over ADB and returns each one's output, or null if ADB isn't usable. Call off the main thread. */
     fun shell(context: Context, vararg commands: String): List<String>? {
-        if (!isSetUp(context)) return null
+        if (!isSetUp(context)) { lastShellError = "one-press setup hasn't been run"; return null }
         val keys = runCatching { keyPair(context) }.getOrNull() ?: return null
         return runCatching {
             Dadb.create("127.0.0.1", 5555, keys, connectTimeout = 3_000, socketTimeout = 30_000).use { adb ->
                 commands.map { adb.shell(it).allOutput }
             }
+        }.onSuccess { lastShellError = null }.onFailure { e ->
+            lastShellError = if (e is ConnectException || e.cause is ConnectException) "the TV refused the connection (ADB debugging off, or this Fire OS no longer lets apps use it)"
+            else e.message ?: e.javaClass.simpleName
         }.getOrNull()
     }
+
+    /** Why the last [shell] failed, in words, or null if it worked. */
+    @Volatile var lastShellError: String? = null
 
     /** Runs the grants. Blocks until the viewer answers the TV's "Allow debugging?" prompt. Call off the main thread. */
     fun run(context: Context): Result {

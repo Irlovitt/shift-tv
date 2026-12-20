@@ -920,7 +920,20 @@ private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var settingUp by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }
     val active = helper && wanted
+    // Back from Fire TV's settings: see whether the helper was turned on there.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                helper = HomeTakeover.helperOn(context)
+                if (helper && manual) { HomeTakeover.setWanted(context, true); wanted = true; manual = false; message = null }
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
     fun switch(on: Boolean) {
         if (busy) return
         if (!SelfSetup.isSetUp(context)) { settingUp = true; return }
@@ -930,7 +943,10 @@ private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
             if (ok) HomeTakeover.setWanted(context, on)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 busy = false; helper = HomeTakeover.helperOn(context); wanted = HomeTakeover.wanted(context)
-                if (!ok) message = "That didn't work. Make sure ADB debugging is on (Settings \u2192 My Fire TV \u2192 Developer options), then try again."
+                if (!ok) {
+                    message = SelfSetup.lastShellError?.let { "That didn't work: $it." } ?: "That didn't work: the TV accepted the change but didn't keep it."
+                    manual = true
+                }
             }
         }.start()
     }
@@ -942,6 +958,17 @@ private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
     ) { switch(!active) }
     if (active) DialogButton("Open Fire TV home once") { HomeTakeover.openFireTvHome(context) }
     message?.let { Text(it, color = Accent) }
+    if (manual && !active) {
+        // Without ADB: the viewer turns the helper on in Fire TV's own accessibility settings.
+        Text("You can turn it on yourself instead: in the Fire TV settings that open, find Shift TV (under Accessibility, sometimes under \"Downloaded\" or \"Installed services\"), turn it on and confirm. Then press Back to come here. If Fire TV says it's a restricted setting, open Settings \u2192 Applications \u2192 Manage installed applications \u2192 Shift TV, choose Allow restricted settings, and try again.", color = QuietText)
+        DialogButton("Open Fire TV's accessibility settings") {
+            HomeTakeover.setWanted(context, true)
+            listOf(
+                android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                android.content.Intent(android.provider.Settings.ACTION_SETTINGS),
+            ).any { runCatching { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+        }
+    }
     Text("You may see Fire TV's home flash for a moment before Shift TV appears. Fire TV settings, profiles and Alexa still work as usual.", color = QuietText, style = MaterialTheme.typography.labelMedium)
     if (settingUp) OnePressSetupDialog { ok -> settingUp = false; if (ok) switch(true) }
 }
