@@ -19,6 +19,9 @@
     <!-- Music keeps playing in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- The Home button watcher (Fire OS 14): sees the front app, opens Shift TV over Amazon's home. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Live TV guide: read Fire TV's channels and listings. -->
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
     <!-- Games tab: read games from USB sticks. -->
@@ -173,6 +176,22 @@
         <receiver
             android:name=".UpdateStatusReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".HomeWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Opens Shift TV, the user's chosen home screen, when the Home button shows Fire TV's built-in home" />
+        </service>
+
+        <receiver
+            android:name=".HomeWatchBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".FirewallBootReceiver"

@@ -915,7 +915,7 @@ private fun AboutShift(context: android.content.Context, first: androidx.compose
 @Composable
 private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
     val context = LocalContext.current
-    var helper by remember { mutableStateOf(HomeTakeover.helperOn(context)) }
+    var helper by remember { mutableStateOf(HomeTakeover.active(context)) }
     var wanted by remember { mutableStateOf(HomeTakeover.wanted(context)) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -927,8 +927,8 @@ private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
     androidx.compose.runtime.DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                helper = HomeTakeover.helperOn(context)
-                if (helper && manual) { HomeTakeover.setWanted(context, true); wanted = true; manual = false; message = null }
+                helper = HomeTakeover.active(context)
+                if (HomeTakeover.helperOn(context) && manual) { HomeTakeover.setWanted(context, true); wanted = true; manual = false; message = null }
             }
         }
         owner.lifecycle.addObserver(obs)
@@ -939,14 +939,27 @@ private fun HomeButtonPage(first: androidx.compose.ui.focus.FocusRequester) {
         if (!SelfSetup.isSetUp(context)) { settingUp = true; return }
         busy = true; message = null
         Thread {
-            val ok = HomeTakeover.setHelper(context, on)
+            HomeTakeover.lastRoute = ""
+            // Routes in order: the accessibility helper, Shift TV as the real home screen, the watcher.
+            val ok = if (on) {
+                HomeTakeover.setHelper(context, true) || HomeTakeover.trySetRealHome(context) || HomeTakeover.startWatcher(context)
+            } else {
+                HomeTakeover.setHelper(context, false)
+                HomeTakeover.stopWatcher(context)
+                if (HomeTakeover.isRealHome(context)) HomeTakeover.restoreAmazonHome(context)
+                true
+            }
             if (ok) HomeTakeover.setWanted(context, on)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                busy = false; helper = HomeTakeover.helperOn(context); wanted = HomeTakeover.wanted(context)
-                if (!ok) {
-                    message = SelfSetup.lastShellError?.let { "That didn't work: $it." } ?: "That didn't work: the TV accepted the change but didn't keep it."
-                    manual = true
+                busy = false; helper = HomeTakeover.active(context); wanted = HomeTakeover.wanted(context)
+                message = when {
+                    !ok -> (SelfSetup.lastShellError?.let { "That didn't work: $it." } ?: "That didn't work: Fire TV turned each way down.") +
+                        HomeTakeover.lastRoute.let { if (it.isBlank()) "" else "\n$it" }
+                    on && HomeTakeover.isRealHome(context) -> "Done: Shift TV is now the TV's home screen."
+                    on && HomeTakeover.watcherWanted(context) -> "Done: Shift TV watches for Fire TV's home and opens instead (Fire OS 14 doesn't allow the helper)."
+                    else -> null
                 }
+                manual = !ok
             }
         }.start()
     }

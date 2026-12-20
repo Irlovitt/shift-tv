@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumeCount++
         state.homeRefresh++
+        // Keep the Home button watcher running (Fire OS 14), in case Fire TV stopped it.
+        if (HomeTakeover.watcherWanted(this) && HomeTakeover.wanted(this)) HomeWatchService.start(this)
     }
 
     /** Set when Menu was held long enough to open the Home editor, so its release doesn't also open the panel. */
