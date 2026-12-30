@@ -23,6 +23,8 @@ pub struct ShiftApp {
     pub exec: String,
     pub banner: PathBuf,
     pub categories: String,
+    /// Works with a game controller by itself; otherwise the controller acts as a remote.
+    pub controller: bool,
 }
 
 /// Every Shift app installed through Flatpak, system-wide and for this user.
@@ -90,6 +92,7 @@ fn check(root: &Path, id: &str, files: &Path, manifest: &Path) -> Result<ShiftAp
         exec: field("Exec").unwrap_or_else(|| format!("flatpak run {id}")),
         banner,
         categories: field("Categories").unwrap_or_default(),
+        controller: tv.get("controller").and_then(Json::bool) == Some(true),
     })
 }
 

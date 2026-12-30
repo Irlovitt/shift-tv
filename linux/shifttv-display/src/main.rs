@@ -3,6 +3,7 @@
 mod handlers;
 
 mod apps;
+mod gamepad;
 mod grabs;
 mod home;
 mod text;
@@ -11,7 +12,7 @@ mod state;
 mod winit;
 
 use smithay::reexports::{
-    calloop::EventLoop,
+    calloop::{self, EventLoop},
     wayland_server::{Display, DisplayHandle},
 };
 pub use state::Smallvil;
@@ -49,6 +50,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Shift's interface, and the channel it uses to talk to the display server.
     data.state.init_shell_socket();
     data.state.spawn_shell();
+
+    let (pad_tx, pad_rx) = calloop::channel::channel();
+    gamepad::watch(pad_tx);
+    let _ = event_loop.handle().insert_source(pad_rx, |event, _, data| {
+        if let calloop::channel::Event::Msg((pad, pressed)) = event {
+            data.state.gamepad(pad, pressed);
+        }
+    });
 
     let mut args = std::env::args().skip(1);
     let flag = args.next();

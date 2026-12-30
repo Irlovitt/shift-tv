@@ -17,6 +17,7 @@ Status words:
 | Per-profile Home: Continue, Recently added, server rows as movable rows | Done (`HomeLayout.kt`, `HomeEditor.kt`, `ProfileData.kt`) | Partial (`layout.rs`, `editor.rs`) | Linux has Continue + server rows; no Recently added yet |
 | Per-profile Continue, resume points, watched marks | Done (`ProfileData.kt`, `History.kt`) | Done (`settings::profile_file`) | Original profile keeps legacy keys/files on both |
 | Profiles, kids/locked, parental PIN | Done (`Profiles.kt`, `Store.kt`) | Done (`settings.rs`, `crypto.rs`) | |
+| Remotes and game controllers: pair, battery, forget, use as a remote | Done (`Controllers.kt`, `ControllersScreen.kt`) | Done (`controllers.rs`, `pairing.rs`, display's `gamepad.rs`, `input.rs`) | Linux shows pairing codes itself. Not yet tried with real devices |
 | Quick settings (Close quick settings) | Done (`QuickPanel.kt`) | Done (`screens.rs`) | |
 | Exit Shift TV button | Fire TV only (`QuickPanel.kt`) | n/a | Linux *is* the session |
 | Replacing the Amazon home screen | Fire TV only (`HomeTakeover.kt`): accessibility helper; on Fire OS 14 (helper refused) Shift TV as real home via ADB, else a usage-access watcher service | n/a | Fire OS 14 routes untested |

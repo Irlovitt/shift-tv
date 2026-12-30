@@ -19,8 +19,9 @@ The installer adds the graphics, video and sound drivers your PC needs, download
 with the PC. After that Shift TV updates itself. On a PC that had a desktop, `sudo sh shift-tv/linux/install.sh --undo` brings the
 old login screen back.
 
-Use a keyboard, or a remote that acts like one: arrows, Enter and Esc. Game controllers can be paired but can't move around
-Shift TV yet, and a remote's own Back button may do nothing. Have a keyboard handy for the first start.
+**Remotes and controllers:** a keyboard, a USB or Bluetooth remote, or an Xbox, PlayStation or Switch controller. Pair Bluetooth ones
+under the gear, then Controllers and remotes. You need something plugged in by USB to get there the first time.
+On a controller: D-pad or left stick to move, A (or Cross) for OK, B (or Circle) for Back, and the Xbox, PS or Home button for Home.
 
 **If something goes wrong:** the log is `~/.local/state/shifttv/session.log`. If Shift TV can't start, you get a text login.
 

@@ -59,6 +59,10 @@ pub struct Smallvil {
     pub shell_pid: Option<u32>,
     pub shell: Option<Window>,
     pub next_window_id: u64,
+    /// Keys a game controller is holding down.
+    pub pad_keys: Vec<u32>,
+    /// The last app in front, and whether it wants a game controller to act as a remote.
+    pub pad_use: Option<(String, crate::input::PadUse)>,
     pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, CalloopData>,
 }
 
@@ -125,6 +129,8 @@ impl Smallvil {
             shell_pid: None,
             shell: None,
             next_window_id: 1,
+            pad_keys: Vec::new(),
+            pad_use: None,
             loop_handle: event_loop.handle(),
             display_handle: dh,
         }

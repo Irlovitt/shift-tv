@@ -168,3 +168,8 @@ pub fn window_title(w: &Window) -> String {
     })
     .unwrap_or_else(|| "App".into())
 }
+
+/// A running app's ID: its Flatpak ID, for Shift TV apps.
+pub fn app_id(w: &Window) -> Option<String> {
+    with_states(w.toplevel()?.wl_surface(), |states| states.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?.app_id.clone())
+}

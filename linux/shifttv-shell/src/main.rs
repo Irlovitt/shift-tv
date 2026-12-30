@@ -15,6 +15,7 @@ mod livetv;
 mod media;
 mod net;
 mod network;
+mod pairing;
 mod player;
 mod plex;
 mod screens;

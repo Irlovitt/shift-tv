@@ -70,7 +70,8 @@ every feature to its Fire TV and Linux files and says where each version stands.
   - Downloads from the GitHub "latest" release.
   - Checks SHA-256 against GitHub's asset digest.
   - Test-runs `--version` before swapping, then renames atomically and exits to restart.
-- `controllers.rs`, `sounds.rs`, `shiftapp.rs` (app standard + tiny JSON parser), `crypto.rs` (own SHA-256 + PBKDF2).
+- `controllers.rs` + `pairing.rs`: Bluetooth list, pairing (one `bluetoothctl` kept open, read by `read_step`) and forgetting.
+- `sounds.rs`, `shiftapp.rs` (app standard + tiny JSON parser), `crypto.rs` (own SHA-256 + PBKDF2).
 
 ## Done (built, CI green, tested in Xvfb unless noted)
 
@@ -93,6 +94,14 @@ every feature to its Fire TV and Linux files and says where each version stands.
   - A song counts as played on the server after half of it, or 4 minutes.
 - **Graphics memory sharing** (linux-dmabuf in `shifttv-display/src/winit.rs`), so mpv and apps can use the graphics chip.
   Without a usable chip, apps draw through ordinary memory as before. Only that fallback has been tested.
+- **Remotes and game controllers:**
+  - `shifttv-display/src/input.rs` turns a remote's Back, OK and Menu keys into Esc, Enter and Menu for everything it shows.
+  - `shifttv-display/src/gamepad.rs` reads controllers from `/dev/input/event*` (systemd lets the person at the screen read them)
+    and sends remote keys to Shift TV, the player, and Shift TV apps without `"controller": true`. Other apps read the
+    controller themselves; only its Home button is Shift TV's.
+  - Pairing codes: shown to type, compared, or typed here.
+  - Tested with a pretend Xbox controller (a pipe at `/dev/input/event99`), and with the real `bluetoothctl` against
+    `linux/dev/fake-bluez.py`. The remote's keys only have a unit test. No real device yet.
 - **Installer and session**, tested in an Ubuntu 24.04 container with a fake `systemctl` and cage's headless
   mode: install, repeat install, `--undo`, booting to the shell, and the retry with software drawing. The Fedora
   and Arch parts have never been run.
@@ -137,7 +146,8 @@ Nearly everything has only run in Xvfb, never on a real PC. The display server h
    - First boot on the N100: picture, sound over HDMI, 4K video using the graphics chip (`Apps can use the graphics chip` in `~/.local/state/shifttv/session.log`).
    - shifttv-display driving the screen itself (DRM/KMS), so cage isn't needed.
    - HDMI-CEC.
-   - Remotes and game controllers: the shell and mpv ignore the Back and OK/Select keys many remotes send (XF86Back, KEY_OK, KEY_SELECT), and nothing reads game controller buttons. Pairing (`controllers.rs`) can't show a code to type.
+   - Real remotes and game controllers over Bluetooth: pairing, reconnecting after a restart, Back, OK and Home.
+   - Older DirectInput controllers (no `BTN_SOUTH`) are ignored; their buttons have no fixed meaning.
 4. **Other:**
    - Games (libretro), screensaver, per-app data use.
    - Shift TV app install flow, plus an example Shift TV app.
@@ -173,7 +183,7 @@ Keys: arrows, Return (OK), Escape (Back); `hold` long-presses OK for options. Us
 `/tmp/fakebin` (it's first on PATH for the display server) to test flows that need sudo, nmcli, systemctl,
 dvbv5-scan and so on.
 
-Pretend tuners (each file says how to use it): `linux/dev/fake-hdhomerun.py` and `linux/dev/fake-dvbv5-scan.c`.
+Pretend tuners (each file says how to use it): `linux/dev/fake-hdhomerun.py` and `linux/dev/fake-dvbv5-scan.c`. Pretend Bluetooth: `linux/dev/fake-bluez.py`.
 
 Button and key labels must be words or plain characters. Shift TV's font has no symbols like a delete arrow, and a
 minimal install may have no other font (check with `FONTCONFIG_FILE` pointing at a config with no fonts).

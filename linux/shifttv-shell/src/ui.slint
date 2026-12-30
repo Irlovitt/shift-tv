@@ -429,6 +429,8 @@ export component Shell inherits Window {
             reject
         }
         key-pressed(e) => {
+            // A remote's Menu button opens options, like holding OK.
+            if (e.text == Key.Menu) { if (!e.repeat) { key("hold"); } return accept; }
             if (e.text == Key.LeftArrow) { key("left"); return accept; }
             if (e.text == Key.RightArrow) { key("right"); return accept; }
             if (e.text == Key.UpArrow) { key("up"); return accept; }
