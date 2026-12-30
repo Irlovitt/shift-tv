@@ -700,20 +700,29 @@ impl Screen for PlexConnect {
     }
 }
 
-/// Set up Movies (MoviesSetup): where movies come from.
-#[derive(Default)]
-pub struct MoviesSetup;
+/// Set up Movies and Set up Music (MoviesSetup, MusicSetup): where they come from.
+pub struct MediaSetup {
+    pub music: bool,
+}
 
-impl Screen for MoviesSetup {
+impl Screen for MediaSetup {
     fn build(&mut self) -> Sheet {
         use crate::media::Server;
-        let local = settings::flag("movies_local", true);
-        let mut v = vec![
-            Item::Quiet("Choose where your movies come from. Change it any time with Set up Movies.".into()),
-            Item::Heading("Your movies".into()),
-            button(format!("Movies on USB and this PC (MKV, MP4 and more): {}", on_off(local)), "local"),
-            Item::Heading("Media servers".into()),
-        ];
+        let mut v = if self.music {
+            vec![
+                Item::Quiet("Choose what the Music tab shows. Change it any time with Set up Music.".into()),
+                Item::Heading("Your music".into()),
+                button(format!("Music on USB and this PC (FLAC, MP3 and more): {}", on_off(settings::flag("music_local", true))), "local"),
+                Item::Heading("Music servers".into()),
+            ]
+        } else {
+            vec![
+                Item::Quiet("Choose where your movies come from. Change it any time with Set up Movies.".into()),
+                Item::Heading("Your movies".into()),
+                button(format!("Movies on USB and this PC (MKV, MP4 and more): {}", on_off(settings::flag("movies_local", true))), "local"),
+                Item::Heading("Media servers".into()),
+            ]
+        };
         let plex = &crate::plex::PLEX;
         if plex.connected() {
             v.push(button(format!("Plex: connected to {} \u{2014} disconnect", plex.name().unwrap_or_else(|| "your server".into())), "plex-off"));
@@ -727,16 +736,25 @@ impl Screen for MoviesSetup {
                 v.push(Item::Button(format!("{}: connect", s.label), s.id.to_string()));
             }
         }
+        if self.music {
+            let s = &crate::subsonic::SUBSONIC;
+            if s.connected() {
+                v.push(button(format!("{}: connected to {} \u{2014} disconnect", s.label(), s.name().unwrap_or_default()), "subsonic-off"));
+            } else {
+                v.push(button(format!("{}: connect", s.label()), "subsonic"));
+            }
+        }
         v.push(Item::Note("Network shares are coming to Shift TV for Linux next.".into()));
         v.push(button("Done  \u{2192}", "done"));
-        Sheet { style: Style::Dialog(720.0), title: "Set up Movies".into(), items: v }
+        Sheet { style: Style::Dialog(720.0), title: if self.music { "Set up Music" } else { "Set up Movies" }.into(), items: v }
     }
 
     fn ok(&mut self, id: &str) -> Flow {
         use crate::media::Server;
         match id {
             "local" => {
-                settings::set_flag("movies_local", !settings::flag("movies_local", true));
+                let key = if self.music { "music_local" } else { "movies_local" };
+                settings::set_flag(key, !settings::flag(key, true));
                 Flow::Stay
             }
             "plex" => Flow::Push(Box::new(PlexConnect::default())),
@@ -746,6 +764,11 @@ impl Screen for MoviesSetup {
             }
             "jellyfin" => Flow::Push(Box::new(JellyfinConnect::new(&crate::jellyfin::JELLYFIN))),
             "emby" => Flow::Push(Box::new(JellyfinConnect::new(&crate::jellyfin::EMBY))),
+            "subsonic" => Flow::Push(subsonic_address("")),
+            "subsonic-off" => {
+                crate::subsonic::SUBSONIC.disconnect();
+                Flow::Stay
+            }
             "jellyfin-off" => {
                 crate::jellyfin::JELLYFIN.disconnect();
                 Flow::Stay
@@ -756,6 +779,64 @@ impl Screen for MoviesSetup {
             }
             _ => Flow::Close,
         }
+    }
+}
+
+/// Connect Navidrome or another Subsonic server (SubsonicConnectDialog): address, username, password,
+/// then this screen while it signs in.
+pub struct SubsonicConnect {
+    address: String,
+    result: std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>,
+}
+
+fn subsonic_address(initial: &str) -> Box<dyn Screen> {
+    Box::new(
+        NameInput::new("Navidrome / Subsonic address (like 192.168.1.20:4533)", initial, Box::new(|address: String| {
+            if address.trim().is_empty() {
+                return Flow::Stay;
+            }
+            Flow::Push(Box::new(
+                NameInput::new("Username", "", Box::new(move |user: String| {
+                    Flow::Push(Box::new(NameInput::secret("Password", Box::new(move |pw: String| Flow::Push(Box::new(SubsonicConnect::start(address, user, pw)))))))
+                }))
+                .long(100)
+                .action("Next"),
+            ))
+        }))
+        .long(200)
+        .action("Next"),
+    )
+}
+
+impl SubsonicConnect {
+    fn start(address: String, user: String, pw: String) -> Self {
+        let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let (r, a) = (result.clone(), address.clone());
+        std::thread::spawn(move || {
+            let done = crate::subsonic::SUBSONIC.sign_in(&a, user.trim(), &pw);
+            if let Ok(mut r) = r.lock() {
+                *r = Some(done);
+            }
+        });
+        SubsonicConnect { address, result }
+    }
+}
+
+impl Screen for SubsonicConnect {
+    fn build(&mut self) -> Sheet {
+        use crate::media::Server;
+        let items = match self.result.lock().ok().and_then(|r| r.clone()) {
+            None => vec![Item::Quiet("Signing in\u{2026}".into()), button("Cancel", "cancel")],
+            Some(Ok(())) => vec![Item::Text(format!("Connected to {}. Its albums appear in Music.", crate::subsonic::SUBSONIC.name().unwrap_or_default())), button("OK", "cancel")],
+            Some(Err(why)) => vec![Item::Alert(why), button("Try again", "again"), button("Cancel", "cancel")],
+        };
+        Sheet { style: Style::Dialog(620.0), title: "Navidrome / Subsonic".into(), items }
+    }
+    fn start(&self) -> Option<String> {
+        self.result.lock().ok().and_then(|r| r.as_ref().map(|r| if r.is_err() { "again" } else { "cancel" }.into()))
+    }
+    fn ok(&mut self, id: &str) -> Flow {
+        if id == "again" { Flow::Replace(subsonic_address(&self.address)) } else { Flow::Close }
     }
 }
 

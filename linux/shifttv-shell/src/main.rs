@@ -21,6 +21,7 @@ mod screens;
 mod settings;
 mod sheet;
 mod sounds;
+mod subsonic;
 mod tuners;
 mod updates;
 mod shiftapp;
@@ -130,7 +131,14 @@ fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
         0 => (data::home_rows(), "No Shift TV apps yet. Only apps made for the TV and packaged for Shift TV appear here."),
         1 => (data::movie_rows(), "Nothing here yet? Put movies in your Videos folder or on a USB drive."),
         2 => (data::show_rows(), "Shows on USB drives or in your Videos folder appear here automatically when their files are named like \"Show S01E02\"."),
-        3 => (data::music_rows(), "No music yet. Put it in your Music folder or on a USB drive."),
+        3 => (
+            data::music_rows(),
+            if !media::connected().is_empty() && media::rows("artist").is_none() {
+                "Loading\u{2026}"
+            } else {
+                "No music yet. Choose Set up Music to connect a music server, or put music in your Music folder or on a USB drive."
+            },
+        ),
         4 => (
             data::live_rows(),
             if livetv::channels().is_none() { "Looking for TV tuners\u{2026}" } else { "No TV channels yet. Choose Set up TV tuners to scan with an HDHomeRun or a USB TV tuner." },
@@ -269,6 +277,7 @@ fn header_for(tab: usize) -> (String, &'static str) {
     match tab {
         2 if !plex::PLEX.connected() => ("Connect Plex".into(), "Shows from your Plex server appear here once it's connected."),
         1 => ("Set up Movies".into(), "Movies from Plex, Jellyfin, Emby, USB, this PC and your network shares."),
+        3 => ("Set up Music".into(), "Music from Navidrome, Plex, Jellyfin, Emby, USB and this PC. An album plays in order."),
         4 => ("Set up TV tuners".into(), "Channels from HDHomeRun network tuners and USB TV tuners."),
         // AppsSection: a Hidden apps button when any are hidden.
         6 => {
@@ -692,9 +701,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 open(st, Box::new(tuners::TunerSetup::default()));
                 Focus::Sheet
             }
-            (Focus::Header, "ok") if st.tab == 1 => {
+            (Focus::Header, "ok") if st.tab == 1 || st.tab == 3 => {
                 st.before_sheet = focus;
-                open(st, Box::new(screens::MoviesSetup::default()));
+                open(st, Box::new(screens::MediaSetup { music: st.tab == 3 }));
                 Focus::Sheet
             }
             (Focus::Header, "ok") if st.tab == 2 && !plex::PLEX.connected() => {

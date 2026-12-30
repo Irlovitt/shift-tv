@@ -593,7 +593,9 @@ pub fn show_rows() -> Vec<Row> {
 /// Music: songs by folder (album).
 pub fn music_rows() -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
-    for f in media_files("Music", AUDIO) {
+    // "Music on USB and this PC" can be turned off in Set up Music.
+    let local = if crate::settings::flag("music_local", true) { media_files("Music", AUDIO) } else { vec![] };
+    for f in local {
         let dir = f.parent().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let tile = (stem(&f), String::new(), Act::Play(f.to_string_lossy().to_string()));
         match rows.iter_mut().find(|r| r.title == dir) {
@@ -601,7 +603,10 @@ pub fn music_rows() -> Vec<Row> {
             None => rows.push(row(dir, 0, true, vec![tile])),
         }
     }
-    rows
+    // Servers first, then this PC, as on Fire TV.
+    let mut all = server_rows("artist");
+    all.extend(rows);
+    all
 }
 
 pub fn games_rows() -> Vec<Row> {
@@ -800,7 +805,7 @@ pub fn act(a: &Act) {
         }
         Act::Folder(_) | Act::Media(_) => {}
         Act::Live(url, title) => {
-            crate::player::play(crate::player::Play { url: url.clone(), title: title.clone(), start_ms: Some(0), fallback: None, subtitles: vec![], report: None, remember: false });
+            crate::player::play(crate::player::Play { url: url.clone(), title: title.clone(), start_ms: Some(0), fallback: None, subtitles: vec![], report: None, remember: false, album: None });
         }
         Act::Play(path) => {
             let title = Path::new(path).file_stem().map(|s| crate::data::clean_name(&s.to_string_lossy())).unwrap_or_default();

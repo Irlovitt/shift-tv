@@ -35,11 +35,21 @@ pub struct Play {
     pub report: Option<std::sync::Arc<dyn Report>>,
     /// Keep Shift's own resume point and watched mark (files on this PC; servers keep their own).
     pub remember: bool,
+    /// An album from a music server: `url` is its playlist.
+    pub album: Option<Album>,
+}
+
+#[derive(Clone)]
+pub struct Album {
+    pub cover: Option<PathBuf>,
+    pub server: String,
+    /// Each song's id on the server, in playlist order.
+    pub tracks: Vec<String>,
 }
 
 impl Play {
     pub fn file(path: &str, title: &str) -> Self {
-        Play { url: path.into(), title: title.into(), start_ms: None, fallback: None, subtitles: vec![], report: None, remember: true }
+        Play { url: path.into(), title: title.into(), start_ms: None, fallback: None, subtitles: vec![], report: None, remember: true, album: None }
     }
 }
 
@@ -53,12 +63,17 @@ fn runtime_dir() -> PathBuf {
 }
 
 /// The controls and keys, written where mpv can read them (they're built into Shift).
-fn player_files() -> (PathBuf, PathBuf) {
+fn player_files(music: bool) -> (PathBuf, PathBuf) {
     let dir = runtime_dir().join("shifttv-player");
     let _ = std::fs::create_dir_all(&dir);
-    let (lua, conf) = (dir.join("shifttv.lua"), dir.join("input.conf"));
-    let _ = std::fs::write(&lua, include_str!("../player/shifttv.lua"));
-    let _ = std::fs::write(&conf, include_str!("../player/input.conf"));
+    let (names, texts) = if music {
+        (["music.lua", "music.conf"], [include_str!("../player/music.lua"), include_str!("../player/music.conf")])
+    } else {
+        (["shifttv.lua", "input.conf"], [include_str!("../player/shifttv.lua"), include_str!("../player/input.conf")])
+    };
+    let (lua, conf) = (dir.join(names[0]), dir.join(names[1]));
+    let _ = std::fs::write(&lua, texts[0]);
+    let _ = std::fs::write(&conf, texts[1]);
     (lua, conf)
 }
 
@@ -132,10 +147,12 @@ fn run(p: Play) {
             subtitles: p.subtitles.clone(),
             report: p.report.clone(),
             remember: p.remember,
+            album: None,
         }),
         r => r,
     }
     .map_err(|f| match f {
+        Failed::Unplayable(_) if p.album.is_some() => "This album couldn't be played. Check the music server is on.".to_string(),
         Failed::Unplayable(_) => "This video couldn't be played on this PC.".to_string(),
         Failed::Other(m) => m,
     });
@@ -156,7 +173,7 @@ enum Failed {
 }
 
 fn session(p: &Play) -> Result<(), Failed> {
-    let (lua, conf) = player_files();
+    let (lua, conf) = player_files(p.album.is_some());
     let sock = runtime_dir().join("shifttv-mpv.sock");
     let _ = std::fs::remove_file(&sock);
     let start = p.start_ms.unwrap_or_else(|| if p.remember { resume_at(&p.url) } else { 0 });
@@ -179,9 +196,19 @@ fn session(p: &Play) -> Result<(), Failed> {
     .arg(format!("--input-conf={}", conf.display()))
     .arg(format!("--script={}", lua.display()))
     .arg(format!("--input-ipc-server={}", sock.display()))
-    .arg(format!("--force-media-title={}", p.title))
     .arg(format!("--title={}", p.title))
     .arg(format!("--start={:.3}", start as f64 / 1000.0));
+    if let Some(a) = &p.album {
+        // The cover is shown as a picture beside the text, and stays while songs change.
+        cmd.args(["--audio-display=external-first", "--image-display-duration=inf", "--prefetch-playlist=yes"]);
+        // With no speakers connected the album still moves on (and the player says there's no sound).
+        cmd.arg("--audio-fallback-to-null=yes");
+        if let Some(c) = &a.cover {
+            cmd.arg(format!("--cover-art-files={}", c.display()));
+        }
+    } else {
+        cmd.arg(format!("--force-media-title={}", p.title));
+    }
     // Remembered languages (Tracks.applyPreferences).
     if let Some(l) = settings::get("pref_audio").filter(|l| !l.is_empty()) {
         cmd.arg(format!("--alang={l}"));
@@ -207,7 +234,7 @@ fn session(p: &Play) -> Result<(), Failed> {
         let _ = child.wait();
         return Err(Failed::Other("The player didn't start.".into()));
     };
-    for (i, prop) in ["time-pos", "duration", "pause"].iter().enumerate() {
+    for (i, prop) in ["time-pos", "duration", "pause", "playlist-pos"].iter().enumerate() {
         let _ = writeln!(stream, r#"{{"command":["observe_property",{},"{prop}"]}}"#, i + 1);
     }
     // A USB tuner channel: mpv needs that tuner's channel list first.
@@ -221,6 +248,9 @@ fn session(p: &Play) -> Result<(), Failed> {
 
     let (mut pos, mut dur, mut paused) = (0f64, 0f64, false);
     let mut started = false;
+    // Which song of an album is playing, and which have been counted as played.
+    let mut song = 0usize;
+    let mut counted = std::collections::HashSet::new();
     let mut failed = false;
     let mut last_report = Instant::now();
     let mut line = String::new();
@@ -242,6 +272,12 @@ fn session(p: &Play) -> Result<(), Failed> {
                         }
                     }
                     Some("duration") => dur = j.get("data").and_then(Json::num).unwrap_or(dur),
+                    Some("playlist-pos") => {
+                        if let Some(n) = j.get("data").and_then(Json::num).filter(|n| *n >= 0.0) {
+                            song = n as usize;
+                            (pos, dur) = (0.0, 0.0);
+                        }
+                    }
                     Some("pause") => paused = j.get("data").and_then(Json::bool).unwrap_or(false),
                     _ => {}
                 },
@@ -270,6 +306,13 @@ fn session(p: &Play) -> Result<(), Failed> {
                 _ => {}
             }
         }
+        // A song counts as played after half of it, or four minutes: the usual rule for music servers.
+        if let Some((a, key)) = p.album.as_ref().and_then(|a| Some((a, a.tracks.get(song)?))) {
+            if dur > 0.0 && pos > (dur / 2.0).min(240.0) && counted.insert(song) {
+                let (server, key) = (a.server.clone(), key.clone());
+                std::thread::spawn(move || crate::media::of(&server).mark_watched(&key));
+            }
+        }
         if let Some(r) = &p.report {
             if started && last_report.elapsed() >= Duration::from_secs(10) {
                 r.progress((pos * 1000.0) as u64, (dur * 1000.0) as u64, if paused { "paused" } else { "playing" });
@@ -283,6 +326,12 @@ fn session(p: &Play) -> Result<(), Failed> {
     let _ = child.wait();
     let _ = std::fs::remove_file(&sock);
 
+    if p.album.is_some() {
+        // The playlist holds the sign-in; it isn't needed any more.
+        let _ = std::fs::remove_file(&p.url);
+        // One bad song is skipped; it's only a failure if nothing played.
+        return if failed && !started { Err(Failed::Unplayable(0)) } else { Ok(()) };
+    }
     if failed && pos < 5.0 {
         return Err(Failed::Unplayable(((pos * 1000.0) as u64).max(start)));
     }

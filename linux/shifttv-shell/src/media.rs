@@ -5,7 +5,8 @@
 use std::{
     collections::HashMap,
     fs,
-    os::unix::fs::PermissionsExt,
+    io::Write,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -65,7 +66,7 @@ pub trait Server: Send + Sync {
 }
 
 pub fn all() -> Vec<&'static dyn Server> {
-    vec![&crate::plex::PLEX, &crate::jellyfin::JELLYFIN, &crate::jellyfin::EMBY]
+    vec![&crate::plex::PLEX, &crate::jellyfin::JELLYFIN, &crate::jellyfin::EMBY, &crate::subsonic::SUBSONIC]
 }
 
 pub fn of(id: &str) -> &'static dyn Server {
@@ -211,32 +212,50 @@ pub fn play(item: &Item, from_start: bool) -> bool {
         subtitles: item.subtitles.iter().filter_map(|(k, _, _)| srv.subtitle_url(k)).collect(),
         report: Some(std::sync::Arc::new(Reporter { server: item.server.clone(), key: item.key.clone() })),
         remember: false,
+        album: None,
     });
     true
 }
 
-/// Plays an album's tracks in order (PlexOpen's album case), through the player.
+/// Plays an album's tracks in order (PlexOpen's album case), in the album player.
 pub fn play_album(album: &Item) {
     let album = album.clone();
     std::thread::spawn(move || {
         let srv = of(&album.server);
-        let urls: Vec<String> = srv.children(&album.key).iter().filter_map(|t| srv.direct_url(t)).collect();
-        if urls.is_empty() {
+        let mut list = String::from("#EXTM3U\n");
+        let mut tracks = vec![];
+        for t in srv.children(&album.key) {
+            let Some(url) = srv.direct_url(&t) else { continue };
+            // The player shows both; a unit separator can't be in either.
+            let clean = |s: &str| s.replace(|c: char| c.is_control(), " ");
+            let artist = if t.subtitle.is_empty() { &album.subtitle } else { &t.subtitle };
+            list += &format!("#EXTINF:{},{}\u{1f}{}\n{url}\n", t.duration_ms / 1000, clean(&t.title), clean(artist));
+            tracks.push(t.key);
+        }
+        if tracks.is_empty() {
+            if let Ok(mut n) = crate::player::NOTE.lock() {
+                *n = Some(format!("{} has no songs to play, or {} isn't answering.", album.title, srv.name().unwrap_or_else(|| srv.label().into())));
+            }
             return;
         }
         // A playlist file only this user can read (the addresses carry the sign-in).
         let dir = std::env::var("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
-        let list = dir.join("shifttv-album.m3u");
-        let _ = fs::write(&list, format!("#EXTM3U\n{}\n", urls.join("\n")));
-        let _ = fs::set_permissions(&list, fs::Permissions::from_mode(0o600));
+        let file = dir.join("shifttv-album.m3u8");
+        let _ = fs::remove_file(&file);
+        let written = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file).and_then(|mut f| f.write_all(list.as_bytes()));
+        if written.is_err() {
+            return;
+        }
+        let cover = srv.image(album.thumb.as_deref(), 600, 600).and_then(|u| crate::art::fetch(&u));
         crate::player::play(crate::player::Play {
-            url: list.to_string_lossy().to_string(),
+            url: file.to_string_lossy().to_string(),
             title: album.title.clone(),
             start_ms: Some(0),
             fallback: None,
             subtitles: vec![],
             report: None,
             remember: false,
+            album: Some(crate::player::Album { cover, server: album.server.clone(), tracks }),
         });
     });
 }
