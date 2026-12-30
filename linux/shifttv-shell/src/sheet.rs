@@ -53,6 +53,8 @@ pub enum Item {
     Detail(String, String, String),
     /// A text box being typed into.
     Field(String, String),
+    /// A line of the on-screen keyboard: (label, id, width in keys).
+    Keys(Vec<(String, String, f32)>),
     /// PIN dots: how many filled of 4.
     Dots(usize),
     /// A button that grays out and fills while it works (UpdateButton): label, busy, fraction, id.
@@ -108,6 +110,14 @@ pub trait Screen {
     fn ok(&mut self, id: &str) -> Flow;
     fn back(&mut self) -> Flow {
         Flow::Close
+    }
+    /// OK held down on this item.
+    fn hold(&mut self, _id: &str) -> Flow {
+        Flow::Stay
+    }
+    /// Somewhere the highlight should jump to now, once (typing on a real keyboard goes to the box).
+    fn jump(&mut self) -> Option<String> {
+        None
     }
     /// Keys other than arrows, OK and Back: "char:x", "erase", digits. Returns None if not used.
     fn key(&mut self, _k: &str) -> Option<Flow> {
@@ -166,6 +176,32 @@ pub struct Open {
 /// A focusable line after layout: the ids along it.
 struct Line {
     ids: Vec<String>,
+    /// Keyboard lines: the middle of each key, so up and down go to the key above or below.
+    mids: Vec<f32>,
+}
+
+impl Line {
+    fn new(ids: Vec<String>) -> Self {
+        Line { ids, mids: vec![] }
+    }
+}
+
+/// Space between keyboard keys.
+const KEY_GAP: f32 = 8.0;
+
+/// Each key's left edge and width on a line this wide.
+fn key_places(keys: &[(String, String, f32)], w: f32) -> Vec<(f32, f32)> {
+    let units: f32 = keys.iter().map(|k| k.2).sum();
+    // One key's width plus its gap; wider keys also cover the gaps they span.
+    let step = (w + KEY_GAP) / units.max(1.0);
+    let mut x = 0.0;
+    keys.iter()
+        .map(|k| {
+            let place = (x, k.2 * step - KEY_GAP);
+            x += k.2 * step;
+            place
+        })
+        .collect()
 }
 
 /// A profile picture's number (1-17), or 0 for a letter or a plain color.
@@ -218,6 +254,10 @@ impl Open {
                 self.sel = Some(s);
             }
         }
+        if let Some(j) = self.screen.jump() {
+            self.sel = Some(j);
+            self.touched = true;
+        }
         // Keep the highlight on something that exists.
         let lines = self.lines();
         let ok = self.sel.as_ref().is_some_and(|s| lines.iter().any(|l| l.ids.contains(s)));
@@ -247,16 +287,20 @@ impl Open {
         let Some(sheet) = &self.sheet else { return vec![] };
         let mut out = Vec::new();
         if let Style::Wide(_, Some((_, id))) = &sheet.style {
-            out.push(Line { ids: vec![id.clone()] });
+            out.push(Line::new(vec![id.clone()]));
         }
         for it in &sheet.items {
             match it {
-                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) | Item::Card(_, _, _, _, id) | Item::Entry(_, _, id) | Item::Info(_, _, id) | Item::Detail(_, _, id) => out.push(Line { ids: vec![id.clone()] }),
-                Item::Row(bs) => out.push(Line { ids: bs.iter().map(|b| b.1.clone()).collect() }),
-                Item::Fixed(bs) => out.push(Line { ids: bs.iter().map(|b| b.1.clone()).collect() }),
+                Item::Button(_, id) | Item::Field(_, id) | Item::Progress(_, _, _, id) | Item::FaceButton(_, _, _, id) | Item::Card(_, _, _, _, id) | Item::Entry(_, _, id) | Item::Info(_, _, id) | Item::Detail(_, _, id) => out.push(Line::new(vec![id.clone()])),
+                Item::Row(bs) => out.push(Line::new(bs.iter().map(|b| b.1.clone()).collect())),
+                Item::Fixed(bs) => out.push(Line::new(bs.iter().map(|b| b.1.clone()).collect())),
+                Item::Keys(ks) => out.push(Line {
+                    ids: ks.iter().map(|k| k.1.clone()).collect(),
+                    mids: key_places(ks, self.content_width()).iter().map(|(x, w)| x + w / 2.0).collect(),
+                }),
                 Item::Circles(cs, size) => {
                     for l in self.circle_lines(cs, *size) {
-                        out.push(Line { ids: l.iter().map(|c| c.id.clone()).collect() });
+                        out.push(Line::new(l.iter().map(|c| c.id.clone()).collect()));
                     }
                 }
                 _ => {}
@@ -283,9 +327,13 @@ impl Open {
         }
         self.touched = true;
         let (r, c) = self.pos();
+        let across = |to: usize| match (lines[r].mids.get(c), &lines[to].mids) {
+            (Some(x), mids) if !mids.is_empty() => (0..mids.len()).min_by(|a, b| (mids[*a] - x).abs().total_cmp(&(mids[*b] - x).abs())).unwrap_or(0),
+            _ => c.min(lines[to].ids.len() - 1),
+        };
         let (r, c) = match k {
-            "up" if r > 0 => (r - 1, c.min(lines[r - 1].ids.len() - 1)),
-            "down" if r + 1 < lines.len() => (r + 1, c.min(lines[r + 1].ids.len() - 1)),
+            "up" if r > 0 => (r - 1, across(r - 1)),
+            "down" if r + 1 < lines.len() => (r + 1, across(r + 1)),
             "left" if c > 0 => (r, c - 1),
             "right" if c + 1 < lines[r].ids.len() => (r, c + 1),
             _ => (r, c),
@@ -415,6 +463,13 @@ impl Open {
                 Item::Field(t, id) => push(8, 50.0, &mut |i| {
                     i.text = t.into();
                     i.sel = if *id == sel { 0 } else { -1 };
+                }, &mut y),
+                Item::Keys(ks) => push(24, 40.0, &mut |i| {
+                    let places = key_places(ks, w);
+                    i.buttons = ModelRc::new(VecModel::from(ks.iter().map(|k| SharedString::from(k.0.as_str())).collect::<Vec<_>>()));
+                    i.xs = ModelRc::new(VecModel::from(places.iter().map(|p| p.0).collect::<Vec<_>>()));
+                    i.widths = ModelRc::new(VecModel::from(places.iter().map(|p| p.1).collect::<Vec<_>>()));
+                    i.sel = ks.iter().position(|k| k.1 == sel).map(|p| p as i32).unwrap_or(-1);
                 }, &mut y),
                 Item::Dots(n) => push(9, 22.0, &mut |i| i.fraction = *n as f32, &mut y),
                 Item::Progress(t, busy, f, id) => push(10, 44.0, &mut |i| {

@@ -237,7 +237,7 @@ impl Screen for WifiList {
                 continue;
             }
             seen.push(f[1].clone());
-            let lock = if f[3].is_empty() || f[3] == "--" { "" } else { "  \u{1F512}" };
+            let lock = if f[3].is_empty() || f[3] == "--" { "" } else { " \u{b7} needs a password" };
             let mark = if f[0] == "*" { "Connected \u{b7} " } else { "" };
             v.push(Item::Button(format!("{}  ({mark}{}%){lock}", f[1], f[2]), format!("net:{}", f[1])));
         }

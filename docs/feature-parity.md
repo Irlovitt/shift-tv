@@ -34,12 +34,12 @@ Status words:
 | Network shares | Done | Not yet | |
 | Music: files, Navidrome/Subsonic, radio | Done (`MusicTab.kt`, `Subsonic.kt`, `Radio.kt`) | Partial (local files) | |
 | Live TV: free channels (Pluto, Samsung TV Plus, playlists) | Done (`FreeTv.kt`, `LiveTvTab.kt`) | Not yet | |
-| Live TV: guide grid | Done (`LiveTvTab.kt`) | Not yet (rows with "on now") | |
+| Live TV: guide grid | Done (`LiveTvTab.kt`) | Not yet (rows with "on now") | On now is HDHomeRun only so far |
 | Live TV: TV's own antenna channels | Fire TV only: Fire OS keeps its channel database private, so `FireGuide.kt` reads Fire TV's guide over ADB (uiautomator) for channels and listings, and changes channel through Fire TV's guide. No scanning in Shift TV | n/a | Untested on the TV yet |
-| Live TV: HDHomeRun | Linux only (removed from Fire TV on purpose) | Done, untested (`livetv.rs`, `tuners.rs`) | |
-| Live TV: USB tuners | n/a | Done, untested (`livetv.rs`, `tuners.rs`) | `dvb-tools`, `dtv-scan-tables` |
+| Live TV: HDHomeRun | Linux only (removed from Fire TV on purpose) | Done (`livetv.rs`, `tuners.rs`) | Tested with a fake tuner (`linux/dev/fake-hdhomerun.py`), not a real one |
+| Live TV: USB tuners | n/a | Done (`livetv.rs`, `tuners.rs`) | `dvb-tools`, `dtv-scan-tables`. US antenna and cable only. Scan tested with a fake `dvbv5-scan`; watching needs a real tuner |
 | Games: emulation, controllers | Done (`GamesTab.kt`, `GameActivity.kt`, `Cores.kt`, `Controllers.kt`) | Partial (controllers only) | |
 | Streaming from a PC (Moonlight) | Done (`PcStream.kt`, `StreamActivity.kt`) | Not yet | |
 | Screensaver | Done (`Screensaver.kt`) | Not yet | |
-| On-screen keyboard for the remote | Uses Fire TV's keyboard | Not yet | Needed for Wi-Fi/admin passwords on Linux |
+| On-screen keyboard for the remote | Uses Fire TV's keyboard | Done (`keyboard.rs`, `screens.rs` NameInput) | US letters and symbols; a real keyboard also works |
 | Close apps, stats overlay | Done (`CloseApps.kt`, `StatsViews.kt`) | Done (stats overlay) | |

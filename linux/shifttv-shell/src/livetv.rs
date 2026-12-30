@@ -23,7 +23,7 @@ pub struct Channel {
     pub source: String,
     pub number: String,
     pub name: String,
-    /// An http:// stream, or dvb://<adapter>@<name> for a USB tuner.
+    /// An http:// stream, or dvb://<adapter>@<number name> for a USB tuner.
     pub play: String,
     pub now: Option<String>,
 }
@@ -125,8 +125,10 @@ fn manual() -> Vec<String> {
 pub fn add_manual(address: &str) {
     let mut all = manual();
     let a = address.trim().trim_end_matches('/');
-    all.push(if a.starts_with("http") { a.to_string() } else { format!("http://{a}") });
-    all.dedup();
+    let a = if a.starts_with("http") { a.to_string() } else { format!("http://{a}") };
+    if !all.contains(&a) {
+        all.push(a);
+    }
     crate::settings::set("hdhomerun", Some(&all.join(",")));
 }
 
@@ -170,8 +172,19 @@ pub fn hdhr_status(d: &Hdhr) -> Option<ScanState> {
 }
 
 pub fn hdhr_scan(d: &Hdhr, source: &str) -> bool {
-    refresh();
     crate::net::request("POST", &format!("{}/lineup.post?scan=start&source={}", d.base, crate::net::enc(source)), &[], 5, Some("")).is_some()
+}
+
+/// How many channels a tuner has that Shift TV can play. The tuner stops reporting "Found" once its
+/// scan ends, so the final count comes from its channel list.
+pub fn hdhr_count(d: &Hdhr) -> usize {
+    crate::net::request("GET", &format!("{}/lineup.json", d.base), &[], 5, None)
+        .and_then(|t| Json::parse(&t))
+        .map(|j| match j {
+            Json::List(l) => l.iter().filter(|c| c.get("DRM").and_then(Json::num).unwrap_or(0.0) == 0.0).count(),
+            _ => 0,
+        })
+        .unwrap_or(0)
 }
 
 fn hdhr_channels(d: &Hdhr) -> Vec<Channel> {
@@ -227,8 +240,8 @@ pub fn scan_tables() -> Vec<(String, PathBuf)> {
     let roots = ["/usr/share/dvb", "/usr/share/dvbv5"];
     let mut out = vec![];
     for (label, rel) in [
-        ("Antenna (US, Canada, Mexico, South Korea)", "atsc/us-ATSC-center-frequencies-8VSB"),
-        ("Cable without a box (US)", "atsc/us-Cable-Standard-center-frequencies-QAM256"),
+        ("antenna (US, Canada, Mexico, South Korea)", "atsc/us-ATSC-center-frequencies-8VSB"),
+        ("cable without a box (US)", "atsc/us-Cable-Standard-center-frequencies-QAM256"),
     ] {
         if let Some(p) = roots.iter().map(|r| Path::new(r).join(rel)).find(|p| p.exists()) {
             out.push((label.to_string(), p));
@@ -245,59 +258,125 @@ fn which(cmd: &str) -> bool {
     std::env::var("PATH").unwrap_or_default().split(':').any(|d| Path::new(d).join(cmd).exists())
 }
 
-/// Channels found by the last USB scan, per adapter, in the zap format mpv reads.
+/// Channels found by the last USB scan, per adapter, one per line in the format mpv reads:
+/// "7.1 WABC-HD:177028615:8VSB:49:52+53" (number and name, frequency, modulation, video, audio).
 pub fn usb_file(adapter: u32) -> PathBuf {
     crate::settings::dir().join(format!("dvb-channels-{adapter}.conf"))
+}
+
+/// Turns dvbv5-scan's own output into the lines above. Its ZAP output would leave out channel
+/// numbers and every audio track but the first. Only US antenna and cable signals are written.
+fn mpv_channels(scan: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut names = std::collections::HashSet::new();
+    let mut name = String::new();
+    let mut f: HashMap<&str, &str> = HashMap::new();
+    let mut finish = |name: &str, f: &HashMap<&str, &str>| {
+        let pids = |k: &str| f.get(k).map(|v| v.split_whitespace().collect::<Vec<_>>().join("+")).filter(|v| !v.is_empty());
+        let (video, audio) = (pids("VIDEO_PID"), pids("AUDIO_PID"));
+        let modulation = match f.get("MODULATION").copied() {
+            Some("VSB/8") => "8VSB",
+            Some("VSB/16") => "16VSB",
+            Some("QAM/64") => "QAM_64",
+            Some("QAM/256") => "QAM_256",
+            _ => return,
+        };
+        let Some(freq) = f.get("FREQUENCY") else { return };
+        if video.is_none() && audio.is_none() {
+            return;
+        }
+        // mpv ends a name at ':' or ';'.
+        let name = name.replace([':', ';'], " ");
+        let name = [f.get("VCHANNEL").copied().unwrap_or(""), name.trim()].join(" ").trim().to_string();
+        // mpv finds a channel by its name, so each needs its own.
+        let mut unique = name.clone();
+        let mut n = 2;
+        while !names.insert(unique.clone()) {
+            unique = format!("{name} ({n})");
+            n += 1;
+        }
+        out.push(format!("{unique}:{freq}:{modulation}:{}:{}", video.unwrap_or("0".into()), audio.unwrap_or("0".into())));
+    };
+    for l in scan.lines().map(str::trim) {
+        if let Some(n) = l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            finish(&name, &f);
+            f.clear();
+            name = n.to_string();
+        } else if let Some((k, v)) = l.split_once('=') {
+            f.insert(k.trim(), v.trim());
+        }
+    }
+    finish(&name, &f);
+    out
 }
 
 /// Runs `dvbv5-scan` for one adapter, reporting progress into `st`. Blocks: run in a thread.
 pub fn usb_scan(adapter: u32, table: &Path, st: Arc<Mutex<ScanState>>) {
     let total = std::fs::read_to_string(table).map(|t| t.matches("[CHANNEL]").count().max(1)).unwrap_or(1) as u32;
+    let _ = std::fs::create_dir_all(crate::settings::dir());
     let out = usb_file(adapter).with_extension("new");
-    let child = Command::new("dvbv5-scan")
-        .args(["-a", &adapter.to_string(), "-O", "ZAP", "-o"])
-        .arg(&out)
-        .arg(table)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    let Ok(mut child) = child else {
+    let _ = std::fs::remove_file(&out);
+    // Into a pipe its progress would arrive in 4 KB lumps; stdbuf (coreutils) sends each line at once.
+    let mut cmd = if which("stdbuf") {
+        let mut c = Command::new("stdbuf");
+        c.args(["-oL", "dvbv5-scan"]);
+        c
+    } else {
+        Command::new("dvbv5-scan")
+    };
+    // -v: with a US tuner, channels are only announced in verbose mode.
+    cmd.args(["-v", "-a", &adapter.to_string(), "-O", "DVBV5", "-o"]).arg(&out).arg(table).stdin(Stdio::null());
+    // Progress is on stdout and errors on stderr; read both so neither pipe fills up and stops it.
+    let child = std::io::pipe().and_then(|(reader, writer)| {
+        let child = cmd.stderr(writer.try_clone()?).stdout(writer).spawn()?;
+        Ok((reader, child))
+    });
+    // Closes this side's copy of the pipe, so reading ends when the scan does.
+    drop(cmd);
+    let Ok((reader, mut child)) = child else {
         if let Ok(mut s) = st.lock() {
             s.scanning = false;
             s.message = Some("The scan couldn't start. Install dvb-tools (and dtv-scan-tables) and try again.".into());
         }
         return;
     };
-    // dvbv5-scan reports on stderr: "Scanning frequency #3 ..." and "Service <name>, provider ...".
-    if let Some(err) = child.stderr.take() {
-        use std::io::BufRead;
-        for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
-            if let Ok(mut s) = st.lock() {
-                if let Some(n) = line.trim().strip_prefix("Scanning frequency #").and_then(|r| r.split_whitespace().next()?.parse::<u32>().ok()) {
-                    s.progress = (n * 100 / total).min(99);
-                }
-                if line.trim_start().starts_with("Service ") {
-                    s.found += 1;
-                }
+    let mut reader = std::io::BufReader::new(reader);
+    let mut line = vec![];
+    // Bytes, not lines(): channel names may not be valid UTF-8, and that mustn't end the reading.
+    while std::io::BufRead::read_until(&mut reader, b'\n', &mut line).is_ok_and(|n| n > 0) {
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim();
+        if let Ok(mut s) = st.lock() {
+            if let Some(n) = text.strip_prefix("Scanning frequency #").and_then(|r| r.split_whitespace().next()?.parse::<u32>().ok()) {
+                // The count is of the frequency now being tried, so what's done is one less.
+                s.progress = (n.saturating_sub(1) * 100 / total).min(99);
+            } else if text.starts_with("Virtual channel ") || text.starts_with("Storing as channel ") {
+                s.found += 1;
             }
         }
+        line.clear();
     }
     let ok = child.wait().map(|s| s.success()).unwrap_or(false);
-    let found = std::fs::read_to_string(&out).map(|t| t.lines().filter(|l| !l.trim().is_empty()).count()).unwrap_or(0);
+    let channels = mpv_channels(&String::from_utf8_lossy(&std::fs::read(&out).unwrap_or_default()));
+    let _ = std::fs::remove_file(&out);
+    let mut found = channels.len();
+    // A scan that found nothing keeps the last list.
     if found > 0 {
-        let _ = std::fs::rename(&out, usb_file(adapter));
-    } else {
-        let _ = std::fs::remove_file(&out);
+        let part = usb_file(adapter).with_extension("part");
+        if std::fs::write(&part, channels.join("\n") + "\n").and_then(|_| std::fs::rename(&part, usb_file(adapter))).is_err() {
+            found = 0;
+        }
     }
     refresh();
     if let Ok(mut s) = st.lock() {
         s.scanning = false;
         s.progress = 100;
         s.found = found as u32;
-        s.message = Some(match (ok, found) {
-            (_, n) if n > 0 => format!("Found {n} channels. They're in Live TV now."),
-            (true, _) => "No channels found. Check the antenna or cable is connected to the tuner, then scan again.".into(),
-            (false, _) => "The scan stopped with an error. Check the tuner is plugged in, then scan again.".into(),
+        s.message = Some(match (ok, found, channels.len()) {
+            (_, 1.., _) => format!("Found {found} channels. They're in Live TV now."),
+            (_, 0, 1..) => "The channels couldn't be saved. Check this PC has free space, then scan again.".into(),
+            (true, ..) => "No channels found. Check the antenna or cable is connected to the tuner, then scan again.".into(),
+            (false, ..) => "The scan stopped with an error. Check the tuner is plugged in, then scan again.".into(),
         });
     }
 }
@@ -308,30 +387,42 @@ fn usb_channels(adapter: u32) -> Vec<Channel> {
         .filter_map(|l| l.split(':').next().map(str::trim))
         .filter(|n| !n.is_empty())
         .enumerate()
-        .map(|(i, name)| Channel {
-            source: format!("TV tuner {}", adapter + 1),
-            number: (i + 1).to_string(),
-            name: name.to_string(),
-            // mpv counts cards from 1.
-            play: format!("dvb://{}@{}", adapter + 1, name),
-            now: None,
+        .map(|(i, full)| {
+            // "7.1 WABC-HD", or just a name when the station sends no number.
+            let (number, name) = match full.split_once(' ') {
+                Some((n, rest)) if n.contains('.') && n.chars().all(|c| c.is_ascii_digit() || c == '.') => (n.to_string(), rest),
+                _ => ((i + 1).to_string(), full),
+            };
+            Channel {
+                source: format!("TV tuner {}", adapter + 1),
+                number,
+                name: name.to_string(),
+                // mpv counts tuners from 0, like /dev/dvb.
+                play: format!("dvb://{adapter}@{full}"),
+                now: None,
+            }
         })
         .collect()
 }
 
 // ---------------------------------------------------------------- the list
 
-type Cache = Option<(Instant, Option<Vec<Channel>>)>;
-static CACHE: Mutex<Cache> = Mutex::new(None);
+struct Cache {
+    list: Option<Vec<Channel>>,
+    /// When the last load started; None to load again at the next look.
+    loaded: Option<Instant>,
+    /// Goes up with every refresh, so a load from before a scan can't replace the scan's channels.
+    turn: u64,
+}
+static CACHE: Mutex<Cache> = Mutex::new(Cache { list: None, loaded: None, turn: 0 });
 
 /// Every channel, grouped by source, or None while the first load runs.
 pub fn channels() -> Option<Vec<Channel>> {
     let mut g = CACHE.lock().ok()?;
-    let stale = g.as_ref().is_none_or(|(t, _)| t.elapsed() > Duration::from_secs(120));
-    let current = g.as_ref().and_then(|(_, c)| c.clone());
-    if stale {
-        *g = Some((Instant::now(), current.clone()));
-        std::thread::spawn(|| {
+    if g.loaded.is_none_or(|t| t.elapsed() > Duration::from_secs(120)) {
+        g.loaded = Some(Instant::now());
+        let turn = g.turn;
+        std::thread::spawn(move || {
             let mut all = vec![];
             for d in hdhr_devices() {
                 all.extend(hdhr_channels(&d));
@@ -340,24 +431,28 @@ pub fn channels() -> Option<Vec<Channel>> {
                 all.extend(usb_channels(a));
             }
             if let Ok(mut g) = CACHE.lock() {
-                *g = Some((Instant::now(), Some(all)));
+                if g.turn == turn {
+                    g.list = Some(all);
+                }
             }
             crate::media::DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
         });
     }
-    current
+    g.list.clone()
 }
 
+/// Loads the channels again (after a scan or a new address), keeping the old list until then.
 pub fn refresh() {
     if let Ok(mut g) = CACHE.lock() {
-        *g = None;
+        g.loaded = None;
+        g.turn += 1;
     }
+    crate::media::DIRTY.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// The USB channel list mpv needs for a dvb:// address.
 pub fn dvb_file(url: &str) -> Option<PathBuf> {
-    let card: u32 = url.strip_prefix("dvb://")?.split('@').next()?.parse().ok()?;
-    Some(usb_file(card.checked_sub(1)?))
+    Some(usb_file(url.strip_prefix("dvb://")?.split('@').next()?.parse().ok()?))
 }
 
 #[cfg(test)]
@@ -375,5 +470,24 @@ mod tests {
         reply.extend_from_slice(b"http://192.168.1.50:80");
         reply.extend_from_slice(&[0, 0, 0, 0]);
         assert_eq!(reply_base(&reply).as_deref(), Some("http://192.168.1.50:80"));
+    }
+
+    #[test]
+    fn scan_output_to_mpv() {
+        // From dvbv5-scan -O DVBV5: antenna, cable, a repeated name, a name mpv would cut, data only.
+        let scan = "[WABC-HD]\n\tVCHANNEL = 7.1\n\tSERVICE_ID = 3\n\tVIDEO_PID = 49\n\tAUDIO_PID = 52 53\n\tFREQUENCY = 177028615\n\tMODULATION = VSB/8\n\n\
+                    [News: 24]\n\tVIDEO_PID = 33\n\tAUDIO_PID = 34\n\tFREQUENCY = 57000000\n\tMODULATION = QAM/256\n\n\
+                    [Same]\n\tAUDIO_PID = 60\n\tFREQUENCY = 57000000\n\tMODULATION = QAM/256\n\n\
+                    [Same]\n\tAUDIO_PID = 61\n\tFREQUENCY = 57000000\n\tMODULATION = QAM/256\n\n\
+                    [Data]\n\tFREQUENCY = 57000000\n\tMODULATION = QAM/256\n";
+        assert_eq!(mpv_channels(scan), [
+            "7.1 WABC-HD:177028615:8VSB:49:52+53",
+            "News  24:57000000:QAM_256:33:34",
+            "Same:57000000:QAM_256:0:60",
+            "Same (2):57000000:QAM_256:0:61",
+        ]);
+        // mpv's tuner numbers are /dev/dvb's.
+        assert_eq!(dvb_file("dvb://0@7.1 WABC-HD"), Some(usb_file(0)));
+        assert_eq!(dvb_file("http://x"), None);
     }
 }

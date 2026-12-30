@@ -3,6 +3,7 @@
 
 use crate::{
     data,
+    keyboard::{Keyboard, Press, Shift},
     settings::{self, Profile, AVATAR_COLORS, PROFILE_ICONS},
     sheet::{guarded, with_pin, Circle, Flow, Item, Screen, Sheet, Style},
 };
@@ -304,65 +305,113 @@ impl Screen for ProfileEditor {
     }
 }
 
-/// Type a name (NameDialog): the box, Save and Cancel.
+/// Type a name, an address or a password (NameDialog): the box, the on-screen keyboard, then Save
+/// and Cancel. A real keyboard types into the box too.
 pub struct NameInput {
     title: String,
     text: String,
-    /// Shows dots instead of the text (passwords).
+    /// Shows dots instead of the text (passwords), unless Show is chosen.
     secret: bool,
+    shown: bool,
     /// The longest it can be.
     max: usize,
     /// The first button's label, if not Save.
     action: Option<&'static str>,
+    keys: Keyboard,
+    /// Just typed on a real keyboard: the highlight goes to the box, where Enter saves.
+    to_box: bool,
     done: Option<Box<dyn FnOnce(String) -> Flow>>,
 }
 
 impl NameInput {
+    /// A name: starts with a capital.
     pub fn new(title: &str, initial: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
-        NameInput { title: title.into(), text: initial.into(), secret: false, max: 30, action: None, done: Some(done) }
+        let shift = if initial.is_empty() { Shift::Once } else { Shift::Off };
+        NameInput { title: title.into(), text: initial.into(), secret: false, shown: false, max: 30, action: None, keys: Keyboard::new(shift), to_box: false, done: Some(done) }
     }
     /// A password: dots, up to 200 characters (Wi-Fi's 63 fit).
     pub fn secret(title: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
-        NameInput { title: title.into(), text: String::new(), secret: true, max: 200, action: Some("Sign in"), done: Some(done) }
+        NameInput { secret: true, action: Some("Sign in"), ..NameInput::new(title, "", done).long(200) }
     }
     pub fn action(mut self, label: &'static str) -> Self {
         self.action = Some(label);
         self
     }
+    /// An address or a username: longer, and no capital to start with.
     pub fn long(mut self, max: usize) -> Self {
         self.max = max;
+        self.keys.shift = Shift::Off;
         self
+    }
+    fn add(&mut self, t: &str) {
+        if self.text.chars().count() + t.chars().count() <= self.max {
+            self.text.push_str(t);
+        }
     }
 }
 
 impl Screen for NameInput {
+    fn start(&self) -> Option<String> {
+        Some("key:1:0".into())
+    }
     fn build(&mut self) -> Sheet {
-        Sheet {
-            style: Style::Dialog(420.0),
-            title: self.title.clone(),
-            items: vec![
-                Item::Field(if self.secret { "\u{2022}".repeat(self.text.chars().count()) } else { self.text.clone() }, "field".into()),
-                button(self.action.unwrap_or("Save"), "save"),
-                button("Cancel", "cancel"),
-            ],
+        let shown = if self.secret && !self.shown { "\u{2022}".repeat(self.text.chars().count()) } else { self.text.clone() };
+        // A long address: its end, where the typing is.
+        let n = shown.chars().count();
+        let shown = if n > 48 { format!("\u{2026}{}", shown.chars().skip(n - 47).collect::<String>()) } else { shown };
+        let mut items = vec![Item::Field(shown, "field".into())];
+        items.extend(self.keys.items());
+        let mut last = vec![(self.action.unwrap_or("Save").to_string(), "save".to_string()), ("Cancel".into(), "cancel".into())];
+        if self.secret {
+            last.insert(1, (if self.shown { "Hide password" } else { "Show password" }.into(), "show".into()));
         }
+        items.push(Item::Row(last));
+        Sheet { style: Style::Dialog(620.0), title: self.title.clone(), items }
     }
     fn typing(&self) -> bool {
         true
     }
+    fn jump(&mut self) -> Option<String> {
+        std::mem::take(&mut self.to_box).then(|| "field".into())
+    }
     fn key(&mut self, k: &str) -> Option<Flow> {
         if k == "erase" {
             self.text.pop();
+            self.to_box = true;
         } else if let Some(t) = k.strip_prefix("char:") {
-            if self.text.chars().count() + t.chars().count() <= self.max {
-                self.text.push_str(t);
-            }
+            self.add(t);
+            self.to_box = true;
         }
         Some(Flow::Stay)
     }
+    /// Holding OK on Delete empties the box; on any other key it's a press.
+    fn hold(&mut self, id: &str) -> Flow {
+        if id == "key:delete" {
+            self.text.clear();
+            return Flow::Stay;
+        }
+        self.ok(id)
+    }
     fn ok(&mut self, id: &str) -> Flow {
-        if id == "cancel" {
-            return Flow::Close;
+        if let Some(p) = self.keys.press(id) {
+            match p {
+                Press::Type(c) => self.add(&c.to_string()),
+                Press::Delete => {
+                    self.text.pop();
+                }
+                Press::Changed => {}
+            }
+            return Flow::Stay;
+        }
+        match id {
+            "cancel" => return Flow::Close,
+            "show" => {
+                self.shown = !self.shown;
+                return Flow::Stay;
+            }
+            // Nothing typed yet: the box alone doesn't save (the button can, for an empty password).
+            "field" if self.text.is_empty() => return Flow::Stay,
+            _ => {}
         }
         match self.done.take() {
             Some(f) => after(f(self.text.clone())),
@@ -450,7 +499,8 @@ impl Screen for PinPad {
             v.push(Item::Alert(m.clone()));
         }
         v.push(Item::Dots(self.digits.len()));
-        for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["\u{232B}", "0", "\u{2715}"]] {
+        // Words, not symbols: a PC may have no font with a delete arrow.
+        for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["Delete", "0", "Cancel"]] {
             v.push(Item::Row(row.iter().map(|d| (d.to_string(), d.to_string())).collect()));
         }
         Sheet { style: Style::Dialog(460.0), title: self.title.clone(), items: v }
@@ -472,11 +522,11 @@ impl Screen for PinPad {
     }
     fn ok(&mut self, id: &str) -> Flow {
         match id {
-            "\u{232B}" => {
+            "Delete" => {
                 self.digits.pop();
                 Flow::Stay
             }
-            "\u{2715}" => Flow::Close,
+            "Cancel" => Flow::Close,
             d => self.press(d),
         }
     }

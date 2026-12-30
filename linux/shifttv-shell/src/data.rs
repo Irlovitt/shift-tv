@@ -369,7 +369,7 @@ pub fn home_rows() -> Vec<Row> {
 
 /// Live TV: one row per tuner, channels in order, with what's on now when the guide knows.
 pub fn live_rows() -> Vec<Row> {
-    let Some(chs) = crate::livetv::channels() else { return vec![row("Looking for TV tuners\u{2026}", 0, false, vec![])] };
+    let Some(chs) = crate::livetv::channels() else { return vec![] };
     let mut rows: Vec<Row> = vec![];
     for ch in chs {
         let tile = (format!("{}  {}", ch.number, ch.name), ch.now.clone().unwrap_or_default(), Act::Live(ch.play.clone(), ch.name.clone()));
