@@ -137,6 +137,7 @@ Nearly everything has only run in Xvfb, never on a real PC. The display server h
    - First boot on the N100: picture, sound over HDMI, 4K video using the graphics chip (`Apps can use the graphics chip` in `~/.local/state/shifttv/session.log`).
    - shifttv-display driving the screen itself (DRM/KMS), so cage isn't needed.
    - HDMI-CEC.
+   - Remotes and game controllers: the shell and mpv ignore the Back and OK/Select keys many remotes send (XF86Back, KEY_OK, KEY_SELECT), and nothing reads game controller buttons. Pairing (`controllers.rs`) can't show a code to type.
 4. **Other:**
    - Games (libretro), screensaver, per-app data use.
    - Shift TV app install flow, plus an example Shift TV app.
