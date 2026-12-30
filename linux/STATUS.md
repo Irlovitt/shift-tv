@@ -29,7 +29,7 @@ every feature to its Fire TV and Linux files and says where each version stands.
 |---|---|
 | `linux/shifttv-display/` | Smithay Wayland display server (Rust). Runs apps full screen, owns the Home button, reaps child processes. `--version` for update checks. Shares `shifttv-shell/src/shiftapp.rs` through `#[path]`. |
 | `linux/shifttv-shell/` | The interface (Rust + Slint 1.19, software renderer, `SLINT_BACKEND=winit-software`). |
-| `linux/session/`, `linux/install-session.sh` | **Out of date:** still the old cage + `shifttv.deb` (Compose desktop) setup. Needs replacing with shifttv-display. |
+| `linux/install.sh`, `linux/session/shifttv-session` | Turns a PC into a Shift TV box: packages, graphics and sound drivers by maker, the two programs in `/opt/shifttv/app` (owned by the user, so self-update works), and greetd starting `cage -- shifttv-display` at boot. `--undo` puts the old login screen back. `SHIFTTV_FILES=<folder>` installs local builds. |
 | `linux/dev/xvfb-test.sh` | Helpers for testing in a virtual screen (see Testing). |
 | `desktop/` | The old Compose desktop build (`shifttv.deb`). Superseded by the Rust shell; not developed further. |
 | `docs/shifttv-apps.md` | The Shift TV app standard (what makes an app show up in Shift TV). |
@@ -49,18 +49,18 @@ every feature to its Fire TV and Linux files and says where each version stands.
   - Profiles, parental PIN (PBKDF2, `crypto.rs`) and `key=value` settings, all in `~/.config/shifttv`.
   - Per-profile files: `profile_file(base)`. The "default" profile keeps the plain name.
 - `layout.rs` + `editor.rs`: per-profile Home layout. Rows: pinned, apps, running, continue, servers. Each profile can move, hide, rename, set tile counts and clear Continue.
-- `screens.rs`: Quick settings, profiles, NameInput (typing, with the on-screen keyboard from `keyboard.rs`), PinPad, Confirm, Picker, Movies setup, Plex/Jellyfin connect.
+- `screens.rs`: Quick settings, profiles, NameInput (typing, with the on-screen keyboard from `keyboard.rs`), PinPad, Confirm, Picker, Movies and Music setup, Plex/Jellyfin/Subsonic connect.
 - `advanced.rs`: About, About this PC, Customization, Network, Data, Permissions, Testing.
 - `network.rs` + `firewall.rs`:
   - Wi-Fi via `nmcli` (password on stdin) and a speed test.
   - Firewall for Flatpak apps (`shared=!network` overrides).
   - Firewall for system services (`systemctl set-property IPAddressDeny`) through an administrator-password dialog. The password goes to `sudo -S -k` on stdin and is never saved.
-- `player.rs` + `player/shifttv.lua` + `player/input.conf`:
+- `player.rs` + `player/shifttv.lua` + `player/input.conf` (video), `player/music.lua` + `player/music.conf` (albums):
   - mpv with `--idle=once`; the address is sent over the IPC socket, never argv.
   - On-screen controls, resume (per profile), remembered audio and subtitle languages, watched marks.
   - Fallback to the server's converted stream.
   - USB-tuner channels set `dvbin-file` first.
-- `media.rs`, `plex.rs`, `jellyfin.rs` (also Emby), `art.rs`, `net.rs`:
+- `media.rs`, `plex.rs`, `jellyfin.rs` (also Emby), `subsonic.rs` (Navidrome, gonic and others), `art.rs`, `net.rs`:
   - Media servers, behind a `Server` trait.
   - Rows load in the background into a cache (60 s), and `media::DIRTY` redraws.
   - `net.rs` runs `curl -K -` with the config on stdin, so tokens never appear in argv.
@@ -86,6 +86,16 @@ every feature to its Fire TV and Linux files and says where each version stands.
   - Player with controls.
   - Plex (PIN sign-in), and Jellyfin/Emby (discovery, Quick Connect, password), tested against fake servers.
   - Browsing and details pages.
+- **Music servers** (`subsonic.rs`), tested against a real gonic server, not Navidrome itself:
+  - Sign-in with address, name and password. Only a salted token is kept, never the password.
+  - Albums on the Music tab. An album plays in order with its cover, Previous, Pause, Next and Stop.
+  - The playlist holds tokens, so it's a 0600 file in the runtime folder, deleted when playback ends.
+  - A song counts as played on the server after half of it, or 4 minutes.
+- **Graphics memory sharing** (linux-dmabuf in `shifttv-display/src/winit.rs`), so mpv and apps can use the graphics chip.
+  Without a usable chip, apps draw through ordinary memory as before. Only that fallback has been tested.
+- **Installer and session**, tested in an Ubuntu 24.04 container with a fake `systemctl` and cage's headless
+  mode: install, repeat install, `--undo`, booting to the shell, and the retry with software drawing. The Fedora
+  and Arch parts have never been run.
 - **On-screen keyboard** (`keyboard.rs`, inside `NameInput`): letters, digits, all ASCII symbols, Shift and
   caps lock, Show password. Holding OK on Delete empties the box. Typing on a real keyboard moves the highlight to the
   box, where Enter saves. Tested with arrows and OK only: tuner address, profile
@@ -109,7 +119,9 @@ every feature to its Fire TV and Linux files and says where each version stands.
 ## Not tested on real hardware
 
 Nearly everything has only run in Xvfb, never on a real PC. The display server has never run on DRM/KMS
-(real screen, no X).
+(real screen, no X). At boot, cage drives the screen and shifttv-display runs inside it.
+
+**The owner's PC is an Intel N100**, but Shift TV should run on any 64-bit Intel or AMD PC, with Intel, AMD or Nvidia graphics.
 
 ## Next, roughly in order
 
@@ -119,13 +131,12 @@ Nearly everything has only run in Xvfb, never on a real PC. The display server h
    - Possibly add a guide grid like Fire TV's, and free internet channels (Pluto, Samsung TV Plus playlists; see `app/.../FreeTv.kt` for sources).
    - DVB-T (Europe) scanning needs a country table choice.
 2. **Media:**
-   - Music with Navidrome/Subsonic (Fire TV has `Subsonic.kt` to mirror).
+   - Internet radio, and artists and playlists from music servers.
    - Network shares, and details pages and posters for local movies.
 3. **Platform:**
-   - DRM/KMS boot on real hardware.
-   - A new installer and session that start shifttv-display, replacing cage and the old deb.
-   - dmabuf/GPU, HDMI-CEC.
-   - Ask the user what PC hardware they'll use (Intel, AMD or Nvidia graphics).
+   - First boot on the N100: picture, sound over HDMI, 4K video using the graphics chip (`Apps can use the graphics chip` in `~/.local/state/shifttv/session.log`).
+   - shifttv-display driving the screen itself (DRM/KMS), so cage isn't needed.
+   - HDMI-CEC.
 4. **Other:**
    - Games (libretro), screensaver, per-app data use.
    - Shift TV app install flow, plus an example Shift TV app.

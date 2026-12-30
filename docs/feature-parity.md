@@ -21,6 +21,7 @@ Status words:
 | Exit Shift TV button | Fire TV only (`QuickPanel.kt`) | n/a | Linux *is* the session |
 | Replacing the Amazon home screen | Fire TV only (`HomeTakeover.kt`): accessibility helper; on Fire OS 14 (helper refused) Shift TV as real home via ADB, else a usage-access watcher service | n/a | Fire OS 14 routes untested |
 | One-press setup (ADB to itself) | Fire TV only (`SelfSetup.kt`) | n/a | |
+| Installer that boots the PC into Shift TV | n/a | Linux only (`linux/install.sh`) | Intel, AMD and Nvidia graphics. Not yet run on a real PC |
 | Advanced settings: About, Customization, Network, Data, Permissions, Testing | Done (`ShiftApp.kt`, `DataPage.kt`) | Done (`advanced.rs`) | |
 | Network page, speed test, Wi-Fi | Done (`NetworkScreen.kt`, `SpeedTest.kt`, `NetInfo.kt`) | Done (`network.rs`) | |
 | Firewall: apps (Right) and services (Left), with descriptions | Done (`Firewall.kt`) | Done (`firewall.rs`, `network.rs`) | Linux services need the admin password |
@@ -32,7 +33,7 @@ Status words:
 | Jellyfin / Emby | Done (`Jellyfin.kt`) | Done (`jellyfin.rs`) | |
 | Local movies and shows (USB, folders) | Done (`Movies.kt`, `Shows.kt`) | Partial (`data.rs`) | Linux lacks posters/details for local files |
 | Network shares | Done | Not yet | |
-| Music: files, Navidrome/Subsonic, radio | Done (`MusicTab.kt`, `Subsonic.kt`, `Radio.kt`) | Partial (local files) | |
+| Music: files, Navidrome/Subsonic, radio | Done (`MusicTab.kt`, `Subsonic.kt`, `Radio.kt`) | Partial (`subsonic.rs`, `player/music.lua`): files and servers, no radio yet | Linux tested with gonic, not Navidrome itself |
 | Live TV: free channels (Pluto, Samsung TV Plus, playlists) | Done (`FreeTv.kt`, `LiveTvTab.kt`) | Not yet | |
 | Live TV: guide grid | Done (`LiveTvTab.kt`) | Not yet (rows with "on now") | On now is HDHomeRun only so far |
 | Live TV: TV's own antenna channels | Fire TV only: Fire OS keeps its channel database private, so `FireGuide.kt` reads Fire TV's guide over ADB (uiautomator) for channels and listings, and changes channel through Fire TV's guide. No scanning in Shift TV | n/a | Untested on the TV yet |

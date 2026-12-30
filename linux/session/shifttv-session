@@ -1,6 +1,27 @@
 #!/bin/sh
-# Starts Shift TV as the whole screen: no desktop, no window borders, nothing else visible.
-# Today this uses cage (a one-app display server); Shift TV's own display server replaces it later.
+# Starts Shift TV as the whole screen, and starts it again if it ever stops. greetd runs this when the
+# PC turns on. Cage drives the screen (any graphics Linux supports: Intel, AMD, Nvidia's open driver)
+# and shows one thing: Shift TV's display server.
+#
+# If Shift TV can't start with the graphics chip, it tries again drawing with the processor: slow, but
+# something to look at. After that it gives up, and greetd shows a text login.
 export XDG_SESSION_TYPE=wayland
-export _JAVA_AWT_WM_NONREPARENTING=1
-exec cage -s -- /opt/shifttv/bin/shifttv
+export XDG_CURRENT_DESKTOP=ShiftTV
+APP="${SHIFTTV_APP:-/opt/shifttv/app}"
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/shifttv"
+mkdir -p "$LOG"
+
+quick=0
+while [ "$quick" -lt 5 ]; do
+    if [ "$quick" -ge 3 ]; then
+        export WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
+    fi
+    [ -f "$LOG/session.log" ] && mv -f "$LOG/session.log" "$LOG/session.old.log"
+    started=$(date +%s)
+    cage -d -s -- "$APP/shifttv-display" >"$LOG/session.log" 2>&1
+    # Ran for a while: that was a crash or a restart, not a PC it can't run on.
+    if [ $(($(date +%s) - started)) -ge 20 ]; then quick=0; else quick=$((quick + 1)); fi
+    sleep 1
+done
+echo "Shift TV couldn't start on this PC. What went wrong is in $LOG/session.log"
+exit 1

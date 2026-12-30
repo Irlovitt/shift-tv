@@ -135,6 +135,8 @@ fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
             data::music_rows(),
             if !media::connected().is_empty() && media::rows("artist").is_none() {
                 "Loading\u{2026}"
+            } else if media::connected().iter().any(|s| s.id() == "subsonic") {
+                "Nothing to show. Your music server isn't answering, or has no music yet."
             } else {
                 "No music yet. Choose Set up Music to connect a music server, or put music in your Music folder or on a USB drive."
             },

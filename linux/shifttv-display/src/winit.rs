@@ -1,18 +1,46 @@
-use std::time::Duration;
+use std::{cell::RefCell, os::unix::fs::MetadataExt, rc::Rc, time::Duration};
 
 use smithay::{
     backend::{
+        egl::EGLDevice,
         renderer::{
-            damage::OutputDamageTracker, gles::GlesRenderer,
+            damage::OutputDamageTracker, gles::GlesRenderer, ImportDma,
         },
         winit::{self, WinitEvent},
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::calloop::EventLoop,
     utils::{Rectangle, Transform},
+    wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
 use crate::{home::ShiftElement, CalloopData, Smallvil};
+
+pub type Backend = winit::WinitGraphicsBackend<GlesRenderer>;
+
+/// Lets apps hand over pictures that are already in the graphics chip's memory, instead of copying
+/// each one through the processor. The video player needs this to use the graphics chip at all.
+/// Any driver Mesa supports works (Intel, AMD, Nvidia's open one); where it can't be done, apps
+/// use ordinary memory as before.
+fn share_gpu_memory(backend: &Rc<RefCell<Backend>>, state: &mut Smallvil) {
+    let mut b = backend.borrow_mut();
+    let renderer = b.renderer();
+    let formats = renderer.dmabuf_formats();
+    let device = EGLDevice::device_for_display(renderer.egl_context().display())
+        .and_then(|d| d.render_device_path())
+        .ok()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .map(|m| m.rdev());
+    let Some(device) = device.filter(|_| formats.iter().next().is_some()) else {
+        eprintln!("No graphics chip to share memory with; apps draw through ordinary memory");
+        return;
+    };
+    let Ok(feedback) = DmabufFeedbackBuilder::new(device, formats).build() else { return };
+    drop(b);
+    state.dmabuf_state.create_global_with_default_feedback::<Smallvil>(&state.display_handle, &feedback);
+    state.backend = Some(backend.clone());
+    eprintln!("Apps can use the graphics chip");
+}
 
 pub fn init_winit(
     event_loop: &mut EventLoop<CalloopData>,
@@ -21,10 +49,12 @@ pub fn init_winit(
     let display_handle = &mut data.display_handle;
     let state = &mut data.state;
 
-    let (mut backend, winit) = winit::init()?;
+    let (backend, winit) = winit::init()?;
+    let backend: Rc<RefCell<Backend>> = Rc::new(RefCell::new(backend));
+    share_gpu_memory(&backend, state);
 
     let mode = Mode {
-        size: backend.window_size(),
+        size: backend.borrow().window_size(),
         refresh: 60_000,
     };
 
@@ -65,6 +95,7 @@ pub fn init_winit(
             }
             WinitEvent::Input(event) => state.process_input_event(event),
             WinitEvent::Redraw => {
+                let mut backend = backend.borrow_mut();
                 let size = backend.window_size();
                 let damage = Rectangle::from_size(size);
 
