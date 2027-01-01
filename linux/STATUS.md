@@ -1,6 +1,6 @@
 # Shift TV for Linux: status and handoff
 
-Read this first if you're picking up the Linux version. Last updated 2026-12-18.
+Read this first if you're picking up the Linux version. Last updated 2026-12-30.
 
 ## Scope of this work
 
@@ -29,19 +29,19 @@ every feature to its Fire TV and Linux files and says where each version stands.
 |---|---|
 | `linux/shifttv-display/` | Smithay Wayland display server (Rust). Runs apps full screen, owns the Home button, reaps child processes. `--version` for update checks. Shares `shifttv-shell/src/shiftapp.rs` through `#[path]`. |
 | `linux/shifttv-shell/` | The interface (Rust + Slint 1.19, software renderer, `SLINT_BACKEND=winit-software`). |
-| `linux/session/`, `linux/install-session.sh` | **Out of date:** still the old cage + `shifttv.deb` (Compose desktop) setup. Needs replacing with shifttv-display. |
+| `linux/install.sh`, `linux/session/shifttv-session` | Turns a PC into a Shift TV box: packages, graphics and sound drivers by maker, the two programs in `/opt/shifttv/app` (owned by the user, so self-update works), and greetd starting `cage -- shifttv-display` at boot. `--undo` puts the old login screen back. `SHIFTTV_FILES=<folder>` installs local builds. |
 | `linux/dev/xvfb-test.sh` | Helpers for testing in a virtual screen (see Testing). |
 | `desktop/` | The old Compose desktop build (`shifttv.deb`). Superseded by the Rust shell; not developed further. |
 | `docs/shifttv-apps.md` | The Shift TV app standard (what makes an app show up in Shift TV). |
 
 ### shifttv-shell/src
 
-- `main.rs`: state, focus model (Top, Header, Rows, Sheet, Options, Pick, Rename, Hidden, Moving, Folder, Details), tabs, key handling, `rows_for(tab)`, `header_for(tab)`, the `Act` enum (Window, App, Folder, Play, Live, Media).
+- `main.rs`: state, focus model (Top, Header, Rows, Sheet, Options, Pick, Hidden, Moving, Folder, Details), tabs, key handling, `rows_for(tab)`, `header_for(tab)`, the `Act` enum (Window, App, Folder, Play, Live, Media).
 - `sheet.rs`: every dialog, panel and page is a `Screen` producing a `Sheet { style, title, items }`.
   - Styles: Panel, Dialog(w), Page, Picker, Wide.
-  - Items: Section, Text, Quiet, Note, Alert, Button, Row, Fixed, Stat, Meter, Circles, FaceButton, Card, Entry, Info, Heading, Group, Field, Dots, Progress, Big, Code, Tabs, Detail.
+  - Items: Section, Text, Quiet, Note, Alert, Button, Row, Fixed, Stat, Meter, Circles, FaceButton, Card, Entry, Info, Heading, Group, Field, Dots, Progress, Big, Code, Tabs, Detail, Keys.
   - Flows: Stay, Close, Pop(n), Then, CloseAll, Push, Replace.
-  - Hooks: `start`, `focus_after`, `frame`, `arrow`, `typing`, `key`, `back`.
+  - Hooks: `start`, `focus_after`, `frame`, `arrow`, `typing`, `key`, `hold`, `jump`, `back`.
   - Sheets rebuild every frame, so background threads update an `Arc<Mutex<..>>`, and `build()` reads it (see `JellyfinConnect`, `tuners.rs`).
 - `ui.slint`: all drawing; `SheetView` maps item kinds to visuals.
 - `data.rs`: rows for each tab, Home arrangement (folders), Shift TV apps only, watched marks, `launch(act)`.
@@ -49,18 +49,18 @@ every feature to its Fire TV and Linux files and says where each version stands.
   - Profiles, parental PIN (PBKDF2, `crypto.rs`) and `key=value` settings, all in `~/.config/shifttv`.
   - Per-profile files: `profile_file(base)`. The "default" profile keeps the plain name.
 - `layout.rs` + `editor.rs`: per-profile Home layout. Rows: pinned, apps, running, continue, servers. Each profile can move, hide, rename, set tile counts and clear Continue.
-- `screens.rs`: Quick settings, profiles, NameInput (typing; physical keyboard only), PinPad, Confirm, Picker, Movies setup, Plex/Jellyfin connect.
+- `screens.rs`: Quick settings, profiles, NameInput (typing, with the on-screen keyboard from `keyboard.rs`), PinPad, Confirm, Picker, Movies and Music setup, Plex/Jellyfin/Subsonic connect.
 - `advanced.rs`: About, About this PC, Customization, Network, Data, Permissions, Testing.
 - `network.rs` + `firewall.rs`:
   - Wi-Fi via `nmcli` (password on stdin) and a speed test.
   - Firewall for Flatpak apps (`shared=!network` overrides).
   - Firewall for system services (`systemctl set-property IPAddressDeny`) through an administrator-password dialog. The password goes to `sudo -S -k` on stdin and is never saved.
-- `player.rs` + `player/shifttv.lua` + `player/input.conf`:
+- `player.rs` + `player/shifttv.lua` + `player/input.conf` (video), `player/music.lua` + `player/music.conf` (albums):
   - mpv with `--idle=once`; the address is sent over the IPC socket, never argv.
   - On-screen controls, resume (per profile), remembered audio and subtitle languages, watched marks.
   - Fallback to the server's converted stream.
   - USB-tuner channels set `dvbin-file` first.
-- `media.rs`, `plex.rs`, `jellyfin.rs` (also Emby), `art.rs`, `net.rs`:
+- `media.rs`, `plex.rs`, `jellyfin.rs` (also Emby), `subsonic.rs` (Navidrome, gonic and others), `art.rs`, `net.rs`:
   - Media servers, behind a `Server` trait.
   - Rows load in the background into a cache (60 s), and `media::DIRTY` redraws.
   - `net.rs` runs `curl -K -` with the config on stdin, so tokens never appear in argv.
@@ -70,7 +70,8 @@ every feature to its Fire TV and Linux files and says where each version stands.
   - Downloads from the GitHub "latest" release.
   - Checks SHA-256 against GitHub's asset digest.
   - Test-runs `--version` before swapping, then renames atomically and exits to restart.
-- `controllers.rs`, `sounds.rs`, `shiftapp.rs` (app standard + tiny JSON parser), `crypto.rs` (own SHA-256 + PBKDF2).
+- `controllers.rs` + `pairing.rs`: Bluetooth list, pairing (one `bluetoothctl` kept open, read by `read_step`) and forgetting.
+- `sounds.rs`, `shiftapp.rs` (app standard + tiny JSON parser), `crypto.rs` (own SHA-256 + PBKDF2).
 
 ## Done (built, CI green, tested in Xvfb unless noted)
 
@@ -86,7 +87,30 @@ every feature to its Fire TV and Linux files and says where each version stands.
   - Player with controls.
   - Plex (PIN sign-in), and Jellyfin/Emby (discovery, Quick Connect, password), tested against fake servers.
   - Browsing and details pages.
-- **Live TV, built and unit-tested, not yet run against real hardware or a fake tuner:**
+- **Music servers** (`subsonic.rs`), tested against a real gonic server, not Navidrome itself:
+  - Sign-in with address, name and password. Only a salted token is kept, never the password.
+  - Albums on the Music tab. An album plays in order with its cover, Previous, Pause, Next and Stop.
+  - The playlist holds tokens, so it's a 0600 file in the runtime folder, deleted when playback ends.
+  - A song counts as played on the server after half of it, or 4 minutes.
+- **Graphics memory sharing** (linux-dmabuf in `shifttv-display/src/winit.rs`), so mpv and apps can use the graphics chip.
+  Without a usable chip, apps draw through ordinary memory as before. Only that fallback has been tested.
+- **Remotes and game controllers:**
+  - `shifttv-display/src/input.rs` turns a remote's Back, OK and Menu keys into Esc, Enter and Menu for everything it shows.
+  - `shifttv-display/src/gamepad.rs` reads controllers from `/dev/input/event*` (systemd lets the person at the screen read them)
+    and sends remote keys to Shift TV, the player, and Shift TV apps without `"controller": true`. Other apps read the
+    controller themselves; only its Home button is Shift TV's.
+  - Pairing codes: shown to type, compared, or typed here.
+  - Tested with a pretend Xbox controller (a pipe at `/dev/input/event99`), and with the real `bluetoothctl` against
+    `linux/dev/fake-bluez.py`. The remote's keys only have a unit test. No real device yet.
+- **Installer and session**, tested in an Ubuntu 24.04 container with a fake `systemctl` and cage's headless
+  mode: install, repeat install, `--undo`, booting to the shell, and the retry with software drawing. The Fedora
+  and Arch parts have never been run.
+- **On-screen keyboard** (`keyboard.rs`, inside `NameInput`): letters, digits, all ASCII symbols, Shift and
+  caps lock, Show password. Holding OK on Delete empties the box. Typing on a real keyboard moves the highlight to the
+  box, where Enter saves. Tested with arrows and OK only: tuner address, profile
+  name, Wi-Fi password (fake `nmcli`); with a real keyboard: folder name. The admin password and media server sign-ins use
+  the same dialog but weren't re-run.
+- **Live TV, tested with a fake HDHomeRun and a fake `dvbv5-scan`, not with real tuners:**
   - Live TV tab with one row per tuner; the header button "Set up TV tuners" opens `tuners::TunerSetup`.
   - HDHomeRun:
     - UDP discovery on 65001 (CRC32 packet, unit-tested), or addresses in settings key `hdhomerun`.
@@ -96,32 +120,35 @@ every feature to its Fire TV and Linux files and says where each version stands.
     - Plays the HTTP stream in mpv.
   - USB tuners:
     - Found from `/dev/dvb/adapterN/frontend0`.
-    - Scanned with `dvbv5-scan -O ZAP` against the dtv-scan-tables ATSC and US-cable tables, saved to `~/.config/shifttv/dvb-channels-N.conf`.
-    - Played as `dvb://<N+1>@<name>` with mpv's `dvbin-file`.
+    - Scanned with `dvbv5-scan -v -O DVBV5` against the dtv-scan-tables ATSC and US-cable tables. Progress is on its stdout, and `-v` is needed for it to announce US channels.
+    - Shift TV converts the result to mpv's format itself (`mpv_channels`), keeping channel numbers and every audio track, in `~/.config/shifttv/dvb-channels-N.conf`.
+    - Played as `dvb://<N>@<number name>` with mpv's `dvbin-file`. mpv counts tuners from 0, like `/dev/dvb`.
     - If `dvb-tools` or `dtv-scan-tables` is missing, the screen says to install them.
 
 ## Not tested on real hardware
 
 Nearly everything has only run in Xvfb, never on a real PC. The display server has never run on DRM/KMS
-(real screen, no X).
+(real screen, no X). At boot, cage drives the screen and shifttv-display runs inside it.
+
+**The owner's PC is an Intel N100**, but Shift TV should run on any 64-bit Intel or AMD PC, with Intel, AMD or Nvidia graphics.
 
 ## Next, roughly in order
 
-1. **Live TV checks:**
-   - Test with a fake HDHomeRun: a tiny HTTP server serving `discover.json`, `lineup.json`, `lineup_status.json` and `lineup.post`; add its address via the tuner setup screen.
-   - Test with a fake `dvbv5-scan` in `/tmp/fakebin`.
+1. **Live TV:**
+   - Watching a channel on a real USB tuner, and everything on a real HDHomeRun.
+   - What's on now (shown under each HDHomeRun channel) needs a real tuner's `DeviceAuth`, so it hasn't been seen working.
    - Possibly add a guide grid like Fire TV's, and free internet channels (Pluto, Samsung TV Plus playlists; see `app/.../FreeTv.kt` for sources).
    - DVB-T (Europe) scanning needs a country table choice.
-2. **On-screen keyboard** that works with the remote. NameInput currently needs a physical keyboard; this blocks Wi-Fi passwords, server addresses and the admin password on a remote-only PC.
-3. **Media:**
-   - Music with Navidrome/Subsonic (Fire TV has `Subsonic.kt` to mirror).
+2. **Media:**
+   - Internet radio, and artists and playlists from music servers.
    - Network shares, and details pages and posters for local movies.
-4. **Platform:**
-   - DRM/KMS boot on real hardware.
-   - A new installer and session that start shifttv-display, replacing cage and the old deb.
-   - dmabuf/GPU, HDMI-CEC.
-   - Ask the user what PC hardware they'll use (Intel, AMD or Nvidia graphics).
-5. **Other:**
+3. **Platform:**
+   - First boot on the N100: picture, sound over HDMI, 4K video using the graphics chip (`Apps can use the graphics chip` in `~/.local/state/shifttv/session.log`).
+   - shifttv-display driving the screen itself (DRM/KMS), so cage isn't needed.
+   - HDMI-CEC.
+   - Real remotes and game controllers over Bluetooth: pairing, reconnecting after a restart, Back, OK and Home.
+   - Older DirectInput controllers (no `BTN_SOUTH`) are ignored; their buttons have no fixed meaning.
+4. **Other:**
    - Games (libretro), screensaver, per-app data use.
    - Shift TV app install flow, plus an example Shift TV app.
 
@@ -155,3 +182,8 @@ source linux/dev/xvfb-test.sh && restart && shot home 60%
 Keys: arrows, Return (OK), Escape (Back); `hold` long-presses OK for options. Use fake commands in
 `/tmp/fakebin` (it's first on PATH for the display server) to test flows that need sudo, nmcli, systemctl,
 dvbv5-scan and so on.
+
+Pretend tuners (each file says how to use it): `linux/dev/fake-hdhomerun.py` and `linux/dev/fake-dvbv5-scan.c`. Pretend Bluetooth: `linux/dev/fake-bluez.py`.
+
+Button and key labels must be words or plain characters. Shift TV's font has no symbols like a delete arrow, and a
+minimal install may have no other font (check with `FONTCONFIG_FILE` pointing at a config with no fonts).

@@ -3,6 +3,7 @@
 
 use crate::{
     data,
+    keyboard::{Keyboard, Press, Shift},
     settings::{self, Profile, AVATAR_COLORS, PROFILE_ICONS},
     sheet::{guarded, with_pin, Circle, Flow, Item, Screen, Sheet, Style},
 };
@@ -304,65 +305,113 @@ impl Screen for ProfileEditor {
     }
 }
 
-/// Type a name (NameDialog): the box, Save and Cancel.
+/// Type a name, an address or a password (NameDialog): the box, the on-screen keyboard, then Save
+/// and Cancel. A real keyboard types into the box too.
 pub struct NameInput {
     title: String,
     text: String,
-    /// Shows dots instead of the text (passwords).
+    /// Shows dots instead of the text (passwords), unless Show is chosen.
     secret: bool,
+    shown: bool,
     /// The longest it can be.
     max: usize,
     /// The first button's label, if not Save.
     action: Option<&'static str>,
+    keys: Keyboard,
+    /// Just typed on a real keyboard: the highlight goes to the box, where Enter saves.
+    to_box: bool,
     done: Option<Box<dyn FnOnce(String) -> Flow>>,
 }
 
 impl NameInput {
+    /// A name: starts with a capital.
     pub fn new(title: &str, initial: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
-        NameInput { title: title.into(), text: initial.into(), secret: false, max: 30, action: None, done: Some(done) }
+        let shift = if initial.is_empty() { Shift::Once } else { Shift::Off };
+        NameInput { title: title.into(), text: initial.into(), secret: false, shown: false, max: 30, action: None, keys: Keyboard::new(shift), to_box: false, done: Some(done) }
     }
     /// A password: dots, up to 200 characters (Wi-Fi's 63 fit).
     pub fn secret(title: &str, done: Box<dyn FnOnce(String) -> Flow>) -> Self {
-        NameInput { title: title.into(), text: String::new(), secret: true, max: 200, action: Some("Sign in"), done: Some(done) }
+        NameInput { secret: true, action: Some("Sign in"), ..NameInput::new(title, "", done).long(200) }
     }
     pub fn action(mut self, label: &'static str) -> Self {
         self.action = Some(label);
         self
     }
+    /// An address or a username: longer, and no capital to start with.
     pub fn long(mut self, max: usize) -> Self {
         self.max = max;
+        self.keys.shift = Shift::Off;
         self
+    }
+    fn add(&mut self, t: &str) {
+        if self.text.chars().count() + t.chars().count() <= self.max {
+            self.text.push_str(t);
+        }
     }
 }
 
 impl Screen for NameInput {
+    fn start(&self) -> Option<String> {
+        Some("key:1:0".into())
+    }
     fn build(&mut self) -> Sheet {
-        Sheet {
-            style: Style::Dialog(420.0),
-            title: self.title.clone(),
-            items: vec![
-                Item::Field(if self.secret { "\u{2022}".repeat(self.text.chars().count()) } else { self.text.clone() }, "field".into()),
-                button(self.action.unwrap_or("Save"), "save"),
-                button("Cancel", "cancel"),
-            ],
+        let shown = if self.secret && !self.shown { "\u{2022}".repeat(self.text.chars().count()) } else { self.text.clone() };
+        // A long address: its end, where the typing is.
+        let n = shown.chars().count();
+        let shown = if n > 48 { format!("\u{2026}{}", shown.chars().skip(n - 47).collect::<String>()) } else { shown };
+        let mut items = vec![Item::Field(shown, "field".into())];
+        items.extend(self.keys.items());
+        let mut last = vec![(self.action.unwrap_or("Save").to_string(), "save".to_string()), ("Cancel".into(), "cancel".into())];
+        if self.secret {
+            last.insert(1, (if self.shown { "Hide password" } else { "Show password" }.into(), "show".into()));
         }
+        items.push(Item::Row(last));
+        Sheet { style: Style::Dialog(620.0), title: self.title.clone(), items }
     }
     fn typing(&self) -> bool {
         true
     }
+    fn jump(&mut self) -> Option<String> {
+        std::mem::take(&mut self.to_box).then(|| "field".into())
+    }
     fn key(&mut self, k: &str) -> Option<Flow> {
         if k == "erase" {
             self.text.pop();
+            self.to_box = true;
         } else if let Some(t) = k.strip_prefix("char:") {
-            if self.text.chars().count() + t.chars().count() <= self.max {
-                self.text.push_str(t);
-            }
+            self.add(t);
+            self.to_box = true;
         }
         Some(Flow::Stay)
     }
+    /// Holding OK on Delete empties the box; on any other key it's a press.
+    fn hold(&mut self, id: &str) -> Flow {
+        if id == "key:delete" {
+            self.text.clear();
+            return Flow::Stay;
+        }
+        self.ok(id)
+    }
     fn ok(&mut self, id: &str) -> Flow {
-        if id == "cancel" {
-            return Flow::Close;
+        if let Some(p) = self.keys.press(id) {
+            match p {
+                Press::Type(c) => self.add(&c.to_string()),
+                Press::Delete => {
+                    self.text.pop();
+                }
+                Press::Changed => {}
+            }
+            return Flow::Stay;
+        }
+        match id {
+            "cancel" => return Flow::Close,
+            "show" => {
+                self.shown = !self.shown;
+                return Flow::Stay;
+            }
+            // Nothing typed yet: the box alone doesn't save (the button can, for an empty password).
+            "field" if self.text.is_empty() => return Flow::Stay,
+            _ => {}
         }
         match self.done.take() {
             Some(f) => after(f(self.text.clone())),
@@ -450,7 +499,8 @@ impl Screen for PinPad {
             v.push(Item::Alert(m.clone()));
         }
         v.push(Item::Dots(self.digits.len()));
-        for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["\u{232B}", "0", "\u{2715}"]] {
+        // Words, not symbols: a PC may have no font with a delete arrow.
+        for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["Delete", "0", "Cancel"]] {
             v.push(Item::Row(row.iter().map(|d| (d.to_string(), d.to_string())).collect()));
         }
         Sheet { style: Style::Dialog(460.0), title: self.title.clone(), items: v }
@@ -472,11 +522,11 @@ impl Screen for PinPad {
     }
     fn ok(&mut self, id: &str) -> Flow {
         match id {
-            "\u{232B}" => {
+            "Delete" => {
                 self.digits.pop();
                 Flow::Stay
             }
-            "\u{2715}" => Flow::Close,
+            "Cancel" => Flow::Close,
             d => self.press(d),
         }
     }
@@ -650,20 +700,29 @@ impl Screen for PlexConnect {
     }
 }
 
-/// Set up Movies (MoviesSetup): where movies come from.
-#[derive(Default)]
-pub struct MoviesSetup;
+/// Set up Movies and Set up Music (MoviesSetup, MusicSetup): where they come from.
+pub struct MediaSetup {
+    pub music: bool,
+}
 
-impl Screen for MoviesSetup {
+impl Screen for MediaSetup {
     fn build(&mut self) -> Sheet {
         use crate::media::Server;
-        let local = settings::flag("movies_local", true);
-        let mut v = vec![
-            Item::Quiet("Choose where your movies come from. Change it any time with Set up Movies.".into()),
-            Item::Heading("Your movies".into()),
-            button(format!("Movies on USB and this PC (MKV, MP4 and more): {}", on_off(local)), "local"),
-            Item::Heading("Media servers".into()),
-        ];
+        let mut v = if self.music {
+            vec![
+                Item::Quiet("Choose what the Music tab shows. Change it any time with Set up Music.".into()),
+                Item::Heading("Your music".into()),
+                button(format!("Music on USB and this PC (FLAC, MP3 and more): {}", on_off(settings::flag("music_local", true))), "local"),
+                Item::Heading("Music servers".into()),
+            ]
+        } else {
+            vec![
+                Item::Quiet("Choose where your movies come from. Change it any time with Set up Movies.".into()),
+                Item::Heading("Your movies".into()),
+                button(format!("Movies on USB and this PC (MKV, MP4 and more): {}", on_off(settings::flag("movies_local", true))), "local"),
+                Item::Heading("Media servers".into()),
+            ]
+        };
         let plex = &crate::plex::PLEX;
         if plex.connected() {
             v.push(button(format!("Plex: connected to {} \u{2014} disconnect", plex.name().unwrap_or_else(|| "your server".into())), "plex-off"));
@@ -677,16 +736,25 @@ impl Screen for MoviesSetup {
                 v.push(Item::Button(format!("{}: connect", s.label), s.id.to_string()));
             }
         }
+        if self.music {
+            let s = &crate::subsonic::SUBSONIC;
+            if s.connected() {
+                v.push(button(format!("{}: connected to {} \u{2014} disconnect", s.label(), s.name().unwrap_or_default()), "subsonic-off"));
+            } else {
+                v.push(button(format!("{}: connect", s.label()), "subsonic"));
+            }
+        }
         v.push(Item::Note("Network shares are coming to Shift TV for Linux next.".into()));
         v.push(button("Done  \u{2192}", "done"));
-        Sheet { style: Style::Dialog(720.0), title: "Set up Movies".into(), items: v }
+        Sheet { style: Style::Dialog(720.0), title: if self.music { "Set up Music" } else { "Set up Movies" }.into(), items: v }
     }
 
     fn ok(&mut self, id: &str) -> Flow {
         use crate::media::Server;
         match id {
             "local" => {
-                settings::set_flag("movies_local", !settings::flag("movies_local", true));
+                let key = if self.music { "music_local" } else { "movies_local" };
+                settings::set_flag(key, !settings::flag(key, true));
                 Flow::Stay
             }
             "plex" => Flow::Push(Box::new(PlexConnect::default())),
@@ -696,6 +764,11 @@ impl Screen for MoviesSetup {
             }
             "jellyfin" => Flow::Push(Box::new(JellyfinConnect::new(&crate::jellyfin::JELLYFIN))),
             "emby" => Flow::Push(Box::new(JellyfinConnect::new(&crate::jellyfin::EMBY))),
+            "subsonic" => Flow::Push(subsonic_address("")),
+            "subsonic-off" => {
+                crate::subsonic::SUBSONIC.disconnect();
+                Flow::Stay
+            }
             "jellyfin-off" => {
                 crate::jellyfin::JELLYFIN.disconnect();
                 Flow::Stay
@@ -706,6 +779,64 @@ impl Screen for MoviesSetup {
             }
             _ => Flow::Close,
         }
+    }
+}
+
+/// Connect Navidrome or another Subsonic server (SubsonicConnectDialog): address, username, password,
+/// then this screen while it signs in.
+pub struct SubsonicConnect {
+    address: String,
+    result: std::sync::Arc<std::sync::Mutex<Option<Result<(), String>>>>,
+}
+
+fn subsonic_address(initial: &str) -> Box<dyn Screen> {
+    Box::new(
+        NameInput::new("Navidrome / Subsonic address (like 192.168.1.20:4533)", initial, Box::new(|address: String| {
+            if address.trim().is_empty() {
+                return Flow::Stay;
+            }
+            Flow::Push(Box::new(
+                NameInput::new("Username", "", Box::new(move |user: String| {
+                    Flow::Push(Box::new(NameInput::secret("Password", Box::new(move |pw: String| Flow::Push(Box::new(SubsonicConnect::start(address, user, pw)))))))
+                }))
+                .long(100)
+                .action("Next"),
+            ))
+        }))
+        .long(200)
+        .action("Next"),
+    )
+}
+
+impl SubsonicConnect {
+    fn start(address: String, user: String, pw: String) -> Self {
+        let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let (r, a) = (result.clone(), address.clone());
+        std::thread::spawn(move || {
+            let done = crate::subsonic::SUBSONIC.sign_in(&a, user.trim(), &pw);
+            if let Ok(mut r) = r.lock() {
+                *r = Some(done);
+            }
+        });
+        SubsonicConnect { address, result }
+    }
+}
+
+impl Screen for SubsonicConnect {
+    fn build(&mut self) -> Sheet {
+        use crate::media::Server;
+        let items = match self.result.lock().ok().and_then(|r| r.clone()) {
+            None => vec![Item::Quiet("Signing in\u{2026}".into()), button("Cancel", "cancel")],
+            Some(Ok(())) => vec![Item::Text(format!("Connected to {}. Its albums appear in Music.", crate::subsonic::SUBSONIC.name().unwrap_or_default())), button("OK", "cancel")],
+            Some(Err(why)) => vec![Item::Alert(why), button("Try again", "again"), button("Cancel", "cancel")],
+        };
+        Sheet { style: Style::Dialog(620.0), title: "Navidrome / Subsonic".into(), items }
+    }
+    fn start(&self) -> Option<String> {
+        self.result.lock().ok().and_then(|r| r.as_ref().map(|r| if r.is_err() { "again" } else { "cancel" }.into()))
+    }
+    fn ok(&mut self, id: &str) -> Flow {
+        if id == "again" { Flow::Replace(subsonic_address(&self.address)) } else { Flow::Close }
     }
 }
 

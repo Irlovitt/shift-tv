@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
+        KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent,
     },
     input::{
         keyboard::FilterResult,
@@ -14,7 +14,41 @@ use smithay::{
 use smithay::backend::input::KeyState;
 use smithay::input::keyboard::keysyms;
 
-use crate::{home::Entry, state::Smallvil};
+use crate::{gamepad::Pad, home::Entry, state::Smallvil};
+
+/// Wayland numbers keys 8 higher than the kernel does.
+const KEYCODE_OFFSET: u32 = 8;
+
+// Kernel key numbers (linux/input-event-codes.h).
+const KEY_ESC: u32 = 1;
+const KEY_ENTER: u32 = 28;
+const KEY_C: u32 = 46;
+const KEY_UP: u32 = 103;
+const KEY_LEFT: u32 = 105;
+const KEY_RIGHT: u32 = 106;
+const KEY_DOWN: u32 = 108;
+const KEY_PLAYPAUSE: u32 = 164;
+
+/// TV remotes have their own Back, OK and Menu keys, which most programs don't know. They become the
+/// keys the Shift TV app standard promises apps: Esc, Enter and Menu.
+fn remote_key(code: u32) -> u32 {
+    match code {
+        158 | 174 => KEY_ESC,           // Back, Exit
+        352 | 353 => KEY_ENTER,         // OK, Select
+        139 | 357 => 127,               // Menu, Options
+        c => c,
+    }
+}
+
+/// Who gets a game controller's buttons as remote keys.
+#[derive(Clone, Copy, PartialEq)]
+pub enum PadUse {
+    /// Shift TV itself, and apps that only know remotes.
+    Remote,
+    Player,
+    /// The app reads the controller itself. Only Home is Shift TV's.
+    App,
+}
 
 /// What a key press does in Shift itself.
 pub enum Action {
@@ -30,46 +64,8 @@ impl Smallvil {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         match event {
             InputEvent::Keyboard { event, .. } => {
-                let serial = SERIAL_COUNTER.next_serial();
-                let time = Event::time_msec(&event);
-                let pressed = event.state() == KeyState::Pressed;
-
-                // Shift's own keys: Home/Super anywhere; arrows, Enter and Back on the home screen.
-                let action = self.seat.get_keyboard().unwrap().input::<Action, _>(
-                    self,
-                    event.key_code(),
-                    event.state(),
-                    serial,
-                    time,
-                    |state, mods, handle| {
-                        let sym = handle.modified_sym().raw();
-                        if sym == keysyms::KEY_BackSpace && mods.ctrl && mods.alt {
-                            return FilterResult::Intercept(Action::Quit);
-                        }
-                        if matches!(sym, keysyms::KEY_XF86HomePage | keysyms::KEY_Super_L | keysyms::KEY_Super_R) {
-                            return FilterResult::Intercept(if pressed { Action::Home } else { Action::None });
-                        }
-                        // Apps, and Shift's own interface, get every other key.
-                        if !state.at_home || state.shell.is_some() {
-                            return FilterResult::Forward;
-                        }
-                        if !pressed {
-                            return FilterResult::Intercept(Action::None);
-                        }
-                        FilterResult::Intercept(match sym {
-                            keysyms::KEY_Left => Action::Move(-1, 0),
-                            keysyms::KEY_Right => Action::Move(1, 0),
-                            keysyms::KEY_Up => Action::Move(0, -1),
-                            keysyms::KEY_Down => Action::Move(0, 1),
-                            keysyms::KEY_Return | keysyms::KEY_KP_Enter | keysyms::KEY_space | keysyms::KEY_Select => Action::Choose,
-                            keysyms::KEY_Escape | keysyms::KEY_XF86Back | keysyms::KEY_BackSpace => Action::Back,
-                            _ => Action::None,
-                        })
-                    },
-                );
-                if let Some(a) = action {
-                    self.home_action(a);
-                }
+                let code = remote_key(event.key_code().raw() - KEYCODE_OFFSET);
+                self.key(code, event.state() == KeyState::Pressed, Event::time_msec(&event));
             }
             InputEvent::PointerMotion { .. } => {}
             InputEvent::PointerMotionAbsolute { event, .. } => {
@@ -221,5 +217,123 @@ impl Smallvil {
                 }
             }
         }
+    }
+}
+
+impl Smallvil {
+    /// A key pressed or released, by its kernel number.
+    fn key(&mut self, code: u32, pressed: bool, time: u32) {
+        let serial = SERIAL_COUNTER.next_serial();
+
+        // Shift's own keys: Home/Super anywhere; arrows, Enter and Back on the home screen.
+        let action = self.seat.get_keyboard().unwrap().input::<Action, _>(
+            self,
+            Keycode::new(code + KEYCODE_OFFSET),
+            if pressed { KeyState::Pressed } else { KeyState::Released },
+            serial,
+            time,
+            |state, mods, handle| {
+                let sym = handle.modified_sym().raw();
+                if sym == keysyms::KEY_BackSpace && mods.ctrl && mods.alt {
+                    return FilterResult::Intercept(Action::Quit);
+                }
+                if matches!(sym, keysyms::KEY_XF86HomePage | keysyms::KEY_Super_L | keysyms::KEY_Super_R) {
+                    return FilterResult::Intercept(if pressed { Action::Home } else { Action::None });
+                }
+                // Apps, and Shift's own interface, get every other key.
+                if !state.at_home || state.shell.is_some() {
+                    return FilterResult::Forward;
+                }
+                if !pressed {
+                    return FilterResult::Intercept(Action::None);
+                }
+                FilterResult::Intercept(match sym {
+                    keysyms::KEY_Left => Action::Move(-1, 0),
+                    keysyms::KEY_Right => Action::Move(1, 0),
+                    keysyms::KEY_Up => Action::Move(0, -1),
+                    keysyms::KEY_Down => Action::Move(0, 1),
+                    keysyms::KEY_Return | keysyms::KEY_KP_Enter | keysyms::KEY_space | keysyms::KEY_Select => Action::Choose,
+                    keysyms::KEY_Escape | keysyms::KEY_XF86Back | keysyms::KEY_BackSpace => Action::Back,
+                    _ => Action::None,
+                })
+            },
+        );
+        if let Some(a) = action {
+            self.home_action(a);
+        }
+    }
+
+    /// Who's in front, for a game controller's buttons.
+    fn pad_use(&mut self) -> PadUse {
+        if self.at_home {
+            return PadUse::Remote;
+        }
+        let id = self.windows().first().and_then(crate::home::app_id).unwrap_or_default();
+        if self.pad_use.as_ref().is_none_or(|(i, _)| *i != id) {
+            let to = if id == "mpv" {
+                PadUse::Player
+            } else if crate::apps::installed().iter().any(|a| a.id == id && !a.controller) {
+                PadUse::Remote
+            } else {
+                PadUse::App
+            };
+            self.pad_use = Some((id, to));
+        }
+        self.pad_use.as_ref().map_or(PadUse::App, |(_, to)| *to)
+    }
+
+    /// A game controller button pressed or released.
+    pub fn gamepad(&mut self, pad: Pad, pressed: bool) {
+        if pad == Pad::Home {
+            if pressed {
+                self.home_action(Action::Home);
+            }
+            return;
+        }
+        let code = match pad {
+            Pad::Up => KEY_UP,
+            Pad::Down => KEY_DOWN,
+            Pad::Left => KEY_LEFT,
+            Pad::Right => KEY_RIGHT,
+            Pad::Ok => KEY_ENTER,
+            Pad::Back => KEY_ESC,
+            Pad::Play => KEY_PLAYPAUSE,
+            // The player's options key (shifttv-shell's player/input.conf).
+            Pad::Options => KEY_C,
+            Pad::Home => return,
+        };
+        let down = self.pad_keys.iter().position(|k| *k == code);
+        // A key that went down always comes up, even if another app is in front by then.
+        let send = match (pressed, down) {
+            (true, None) => match self.pad_use() {
+                PadUse::Player => true,
+                PadUse::Remote => !matches!(pad, Pad::Play | Pad::Options),
+                PadUse::App => false,
+            },
+            (false, Some(_)) => true,
+            _ => false,
+        };
+        if !send {
+            return;
+        }
+        match down {
+            Some(i) => {
+                self.pad_keys.remove(i);
+            }
+            None => self.pad_keys.push(code),
+        }
+        let time = self.start_time.elapsed().as_millis() as u32;
+        self.key(code, pressed, time);
+        let _ = self.display_handle.flush_clients();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_keys() {
+        assert_eq!([158, 352, 353, 103, 172].map(remote_key), [KEY_ESC, KEY_ENTER, KEY_ENTER, KEY_UP, 172]);
     }
 }

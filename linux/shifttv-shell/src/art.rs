@@ -47,6 +47,13 @@ pub fn get(url: &str) -> Option<PathBuf> {
     None
 }
 
+/// The picture's file, fetched now if need be. Blocks: not for the UI thread.
+pub fn fetch(url: &str) -> Option<PathBuf> {
+    let f = file_for(url);
+    let _ = std::fs::create_dir_all(dir());
+    (f.exists() || crate::net::download(url, &f, 10)).then_some(f)
+}
+
 fn pump() {
     while RUNNING.load(Ordering::SeqCst) < 4 {
         let Some((url, f)) = QUEUE.lock().ok().and_then(|mut q| q.pop()) else { return };

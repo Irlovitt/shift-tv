@@ -15,7 +15,9 @@ use smithay::wayland::selection::data_device::{
     set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
 };
 use smithay::wayland::selection::SelectionHandler;
-use smithay::{delegate_data_device, delegate_output, delegate_seat};
+use smithay::backend::{allocator::dmabuf::Dmabuf, renderer::ImportDma};
+use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
+use smithay::{delegate_data_device, delegate_dmabuf, delegate_output, delegate_seat, delegate_viewporter};
 
 impl SeatHandler for Smallvil {
     type KeyboardFocus = WlSurface;
@@ -62,3 +64,26 @@ delegate_data_device!(Smallvil);
 
 impl OutputHandler for Smallvil {}
 delegate_output!(Smallvil);
+
+//
+// Graphics memory shared by apps
+//
+
+impl DmabufHandler for Smallvil {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        &mut self.dmabuf_state
+    }
+
+    fn dmabuf_imported(&mut self, _global: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
+        let ok = self.backend.as_ref().is_some_and(|b| b.borrow_mut().renderer().import_dmabuf(&dmabuf, None).is_ok());
+        if ok {
+            let _ = notifier.successful::<Smallvil>();
+        } else {
+            // The app falls back to ordinary memory.
+            notifier.failed();
+        }
+    }
+}
+
+delegate_dmabuf!(Smallvil);
+delegate_viewporter!(Smallvil);

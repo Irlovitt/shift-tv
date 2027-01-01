@@ -28,22 +28,19 @@ pub struct TunerSetup {
     message: Option<String>,
 }
 
-impl TunerSetup {
-    fn look(&mut self) {
-        self.started = true;
-        let found = self.found.clone();
-        if let Ok(mut f) = found.lock() {
-            f.hdhr = None;
-        }
-        std::thread::spawn(move || {
-            let list = livetv::hdhr_devices();
-            let sources = list.iter().map(|d| livetv::hdhr_status(d).map(|s| s.sources).unwrap_or_else(|| vec!["Antenna".into()])).collect();
-            if let Ok(mut f) = found.lock() {
-                f.hdhr = Some(list);
-                f.sources = sources;
-            }
-        });
+/// Looks for HDHomeRuns in the background; the screen says so until they're in.
+fn look(found: Arc<Mutex<Found>>) {
+    if let Ok(mut f) = found.lock() {
+        f.hdhr = None;
     }
+    std::thread::spawn(move || {
+        let list = livetv::hdhr_devices();
+        let sources = list.iter().map(|d| livetv::hdhr_status(d).map(|s| s.sources).unwrap_or_else(|| vec!["Antenna".into()])).collect();
+        if let Ok(mut f) = found.lock() {
+            f.hdhr = Some(list);
+            f.sources = sources;
+        }
+    });
 }
 
 fn state() -> Arc<Mutex<ScanState>> {
@@ -51,9 +48,16 @@ fn state() -> Arc<Mutex<ScanState>> {
 }
 
 impl Screen for TunerSetup {
+    /// The first tuner's scan, once one is found.
+    fn start(&self) -> Option<String> {
+        let network = self.found.lock().is_ok_and(|f| f.hdhr.as_ref().is_some_and(|l| !l.is_empty()));
+        Some(if network { "hdhr:0:0".into() } else { livetv::usb_tuners().first().map(|a| format!("usb:{a}:0")).unwrap_or("address".into()) })
+    }
+
     fn build(&mut self) -> Sheet {
         if !self.started {
-            self.look();
+            self.started = true;
+            look(self.found.clone());
         }
         let mut v = vec![Item::Quiet("Shift TV scans with your tuner and lists the channels in Live TV. Scans take a few minutes.".into())];
 
@@ -102,7 +106,7 @@ impl Screen for TunerSetup {
         } else if !busy {
             for a in &usb {
                 for (k, (label, _)) in tables.iter().enumerate() {
-                    v.push(button(format!("TV tuner {}: scan {}", a + 1, label.to_lowercase()), &format!("usb:{a}:{k}")));
+                    v.push(button(format!("TV tuner {}: scan {label}", a + 1), &format!("usb:{a}:{k}")));
                 }
             }
         }
@@ -115,7 +119,7 @@ impl Screen for TunerSetup {
         match id {
             "done" | "busy" => return if id == "done" { Flow::Close } else { Flow::Stay },
             "again" => {
-                self.look();
+                look(self.found.clone());
                 return Flow::Stay;
             }
             "address" => {
@@ -124,11 +128,10 @@ impl Screen for TunerSetup {
                     NameInput::new("HDHomeRun address (for example 192.168.1.50)", "", Box::new(move |a: String| {
                         if !a.trim().is_empty() {
                             livetv::add_manual(&a);
-                            if let Ok(mut f) = found.lock() {
-                                f.hdhr = None;
-                            }
+                            look(found);
+                            livetv::refresh();
                         }
-                        Flow::Pop(1)
+                        Flow::Stay
                     }))
                     .long(80),
                 ));
@@ -154,15 +157,30 @@ impl Screen for TunerSetup {
                     }
                     // The tuner scans by itself; ask how it's going every two seconds.
                     std::thread::sleep(std::time::Duration::from_millis(1500));
+                    let mut unanswered = 0;
                     loop {
                         let now = livetv::hdhr_status(&d);
+                        unanswered = if now.is_some() { 0 } else { unanswered + 1 };
+                        if unanswered >= 5 {
+                            if let Ok(mut s) = st.lock() {
+                                s.scanning = false;
+                                s.message = Some(format!("{} stopped answering. Check it's on, then scan again.", d.name));
+                            }
+                            break;
+                        }
                         let done = now.as_ref().is_some_and(|n| !n.scanning);
+                        let total = if done { livetv::hdhr_count(&d) } else { 0 };
                         if let (Some(n), Ok(mut s)) = (now, st.lock()) {
-                            s.progress = n.progress;
-                            s.found = n.found;
                             if done {
                                 s.scanning = false;
-                                s.message = Some(format!("Found {} channels. They're in Live TV now.", n.found));
+                                s.message = Some(if total > 0 {
+                                    format!("Found {total} channels. They're in Live TV now.")
+                                } else {
+                                    "No channels found. Check the antenna or cable is connected to the tuner, then scan again.".into()
+                                });
+                            } else {
+                                s.progress = n.progress;
+                                s.found = n.found;
                             }
                         }
                         if done {

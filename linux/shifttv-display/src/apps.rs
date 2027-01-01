@@ -11,11 +11,13 @@ pub struct App {
     pub id: String,
     pub name: String,
     pub exec: String,
+    /// It works with a game controller by itself.
+    pub controller: bool,
 }
 
 /// Every installed Shift app, by name.
 pub fn installed() -> Vec<App> {
-    shiftapp::installed().into_iter().map(|a| App { id: a.id, name: a.name, exec: a.exec }).collect()
+    shiftapp::installed().into_iter().map(|a| App { id: a.id, name: a.name, exec: a.exec, controller: a.controller }).collect()
 }
 
 /// Starts an app on Shift's display. Toolkits are asked to use Wayland so the app appears here.

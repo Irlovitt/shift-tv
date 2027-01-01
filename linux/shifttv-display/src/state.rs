@@ -14,11 +14,13 @@ use smithay::{
     utils::{Logical, Point},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
+        dmabuf::DmabufState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
         shell::xdg::XdgShellState,
         shm::ShmState,
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
     },
 };
 
@@ -36,6 +38,11 @@ pub struct Smallvil {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub shm_state: ShmState,
+    pub dmabuf_state: DmabufState,
+    /// The screen's renderer, kept here to check graphics memory that apps hand over.
+    pub backend: Option<std::rc::Rc<std::cell::RefCell<crate::winit::Backend>>>,
+    /// Lets the video player have its picture scaled by the graphics chip.
+    pub viewporter_state: ViewporterState,
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Smallvil>,
     pub data_device_state: DataDeviceState,
@@ -52,6 +59,10 @@ pub struct Smallvil {
     pub shell_pid: Option<u32>,
     pub shell: Option<Window>,
     pub next_window_id: u64,
+    /// Keys a game controller is holding down.
+    pub pad_keys: Vec<u32>,
+    /// The last app in front, and whether it wants a game controller to act as a remote.
+    pub pad_use: Option<(String, crate::input::PadUse)>,
     pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, CalloopData>,
 }
 
@@ -97,7 +108,6 @@ impl Smallvil {
 
         Self {
             start_time,
-            display_handle: dh,
 
             space,
             loop_signal,
@@ -106,6 +116,9 @@ impl Smallvil {
             compositor_state,
             xdg_shell_state,
             shm_state,
+            dmabuf_state: DmabufState::new(),
+            backend: None,
+            viewporter_state: ViewporterState::new::<Self>(&dh),
             output_manager_state,
             seat_state,
             data_device_state,
@@ -116,7 +129,10 @@ impl Smallvil {
             shell_pid: None,
             shell: None,
             next_window_id: 1,
+            pad_keys: Vec::new(),
+            pad_use: None,
             loop_handle: event_loop.handle(),
+            display_handle: dh,
         }
     }
 

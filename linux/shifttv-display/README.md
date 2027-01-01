@@ -5,8 +5,8 @@ It *is* the screen: it runs Shift's interface ([shifttv-shell](../shifttv-shell)
 Home key (a remote's Home button, or the Super key) always comes back to Shift. If shifttv-shell isn't
 installed, it draws a simple home screen of its own.
 
-Status: early. It runs inside an existing desktop (in a window) for development; running straight on
-the PC's graphics hardware at boot (DRM/KMS) comes next.
+Status: early. For development it runs in a window on an existing desktop. On a Shift TV box, cage drives the
+screen and this runs inside it (see [install.sh](../install.sh)); driving the screen itself (DRM/KMS) comes next.
 
 Build and try it:
 

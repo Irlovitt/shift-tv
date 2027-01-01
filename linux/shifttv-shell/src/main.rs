@@ -9,17 +9,20 @@ mod data;
 mod editor;
 mod firewall;
 mod jellyfin;
+mod keyboard;
 mod layout;
 mod livetv;
 mod media;
 mod net;
 mod network;
+mod pairing;
 mod player;
 mod plex;
 mod screens;
 mod settings;
 mod sheet;
 mod sounds;
+mod subsonic;
 mod tuners;
 mod updates;
 mod shiftapp;
@@ -85,8 +88,6 @@ enum Focus {
     Options(usize),
     /// Add to folder: New folder, each folder, Cancel.
     Pick(usize),
-    /// Rename folder: 0 the name, 1 Save, 2 Cancel.
-    Rename(usize),
     /// The Apps tab's Hidden apps list.
     Hidden(usize),
     /// Moving the tile at (row, col) with left and right.
@@ -110,8 +111,6 @@ struct State {
     /// The open folder (FolderView), and the tile it was opened from.
     folder: Option<data::FolderRef>,
     folder_back: Focus,
-    /// The name being typed in Rename folder.
-    edit: String,
     /// A movie or episode's details page, and the tile it came from.
     details: Option<(media::Item, Focus)>,
 }
@@ -133,8 +132,20 @@ fn rows_for(tab: usize) -> (Vec<Row>, &'static str) {
         0 => (data::home_rows(), "No Shift TV apps yet. Only apps made for the TV and packaged for Shift TV appear here."),
         1 => (data::movie_rows(), "Nothing here yet? Put movies in your Videos folder or on a USB drive."),
         2 => (data::show_rows(), "Shows on USB drives or in your Videos folder appear here automatically when their files are named like \"Show S01E02\"."),
-        3 => (data::music_rows(), "No music yet. Put it in your Music folder or on a USB drive."),
-        4 => (data::live_rows(), "No TV tuner yet. Choose Set up TV tuners to scan with an HDHomeRun or a USB TV tuner."),
+        3 => (
+            data::music_rows(),
+            if !media::connected().is_empty() && media::rows("artist").is_none() {
+                "Loading\u{2026}"
+            } else if media::connected().iter().any(|s| s.id() == "subsonic") {
+                "Nothing to show. Your music server isn't answering, or has no music yet."
+            } else {
+                "No music yet. Choose Set up Music to connect a music server, or put music in your Music folder or on a USB drive."
+            },
+        ),
+        4 => (
+            data::live_rows(),
+            if livetv::channels().is_none() { "Looking for TV tuners\u{2026}" } else { "No TV channels yet. Choose Set up TV tuners to scan with an HDHomeRun or a USB TV tuner." },
+        ),
         5 => (data::games_rows(), "Built-in emulation is coming to Shift TV for Linux next. Game apps made for Shift TV appear here."),
         _ => (data::app_rows(apps_columns()), "No Shift TV apps yet. Only apps made for the TV and packaged for Shift TV appear here."),
     }
@@ -269,6 +280,7 @@ fn header_for(tab: usize) -> (String, &'static str) {
     match tab {
         2 if !plex::PLEX.connected() => ("Connect Plex".into(), "Shows from your Plex server appear here once it's connected."),
         1 => ("Set up Movies".into(), "Movies from Plex, Jellyfin, Emby, USB, this PC and your network shares."),
+        3 => ("Set up Music".into(), "Music from Navidrome, Plex, Jellyfin, Emby, USB and this PC. An album plays in order."),
         4 => ("Set up TV tuners".into(), "Channels from HDHomeRun network tuners and USB TV tuners."),
         // AppsSection: a Hidden apps button when any are hidden.
         6 => {
@@ -358,14 +370,13 @@ fn set_dialog(ui: &Shell, title: &str, items: Vec<SharedString>, index: i32) {
     ui.set_dialog_title(title.into());
     ui.set_dialog_items(ModelRc::new(VecModel::from(items)));
     ui.set_dialog_index(index);
-    ui.set_dialog_has_field(false);
     ui.set_dialog_open(true);
 }
 
 fn update_focus(ui: &Shell, st: &State) {
     // While a dialog is open, the tile it's about keeps its highlight underneath.
     let shown = match st.focus {
-        Focus::Options(_) | Focus::Pick(_) | Focus::Rename(_) => st.back,
+        Focus::Options(_) | Focus::Pick(_) => st.back,
         f => f,
     };
     let (top, row, col) = match shown {
@@ -385,12 +396,6 @@ fn update_focus(ui: &Shell, st: &State) {
             set_dialog(ui, &title_of(&st.target), items, i as i32);
         }
         Focus::Pick(i) => set_dialog(ui, "Add to folder", pick_items().into_iter().map(SharedString::from).collect(), i as i32),
-        Focus::Rename(i) => {
-            // NameDialog: the name in a box, then Save and Cancel.
-            set_dialog(ui, "Rename folder", vec!["Save".into(), "Cancel".into()], i as i32 - 1);
-            ui.set_dialog_has_field(true);
-            ui.set_dialog_field(st.edit.as_str().into());
-        }
         Focus::Hidden(i) => {
             let mut items: Vec<SharedString> = data::hidden_apps().into_iter().map(|a| SharedString::from(format!("Show {}", a.name))).collect();
             items.push("Close".into());
@@ -496,7 +501,7 @@ fn update_focus(ui: &Shell, st: &State) {
     }
     ui.set_sheets(ModelRc::new(VecModel::from(models)));
     ui.set_fit_frame(st.sheets.last().is_some_and(|o| o.screen.frame()));
-    ui.set_typing(matches!(st.focus, Focus::Rename(_)) || (st.focus == Focus::Sheet && st.sheets.last().is_some_and(|o| o.screen.typing())));
+    ui.set_typing(st.focus == Focus::Sheet && st.sheets.last().is_some_and(|o| o.screen.typing()));
     let me = settings::active();
     ui.set_avatar(me.face().into());
     ui.set_avatar_icon(sheet::picture(&me.face()));
@@ -625,7 +630,6 @@ fn main() -> Result<(), slint::PlatformError> {
         back: Focus::Top(1),
         folder: None,
         folder_back: Focus::Top(1),
-        edit: String::new(),
         details: None,
     }));
     // Look for a newer Shift once at startup, as Fire TV does (only GitHub is contacted).
@@ -650,7 +654,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let focus = st.focus;
         // Backspace erases while typing a name; everywhere else it's Back.
         let k = match (k.as_str(), focus) {
-            ("erase", Focus::Rename(_) | Focus::Sheet) => "erase",
+            ("erase", Focus::Sheet) => "erase",
             ("erase", _) => "back",
             (k, _) => k,
         };
@@ -700,9 +704,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 open(st, Box::new(tuners::TunerSetup::default()));
                 Focus::Sheet
             }
-            (Focus::Header, "ok") if st.tab == 1 => {
+            (Focus::Header, "ok") if st.tab == 1 || st.tab == 3 => {
                 st.before_sheet = focus;
-                open(st, Box::new(screens::MoviesSetup::default()));
+                open(st, Box::new(screens::MediaSetup { music: st.tab == 3 }));
                 Focus::Sheet
             }
             (Focus::Header, "ok") if st.tab == 2 && !plex::PLEX.connected() => {
@@ -777,8 +781,13 @@ fn main() -> Result<(), slint::PlatformError> {
                         st.back
                     }
                     ("Rename", Some(Act::Folder(f))) => {
-                        st.edit = f.name.clone();
-                        Focus::Rename(0)
+                        st.before_sheet = st.back;
+                        let id = f.id.clone();
+                        open(st, Box::new(screens::NameInput::new("Rename folder", &f.name, Box::new(move |name: String| {
+                            data::rename_folder(&id, &name);
+                            sheet::Flow::Stay
+                        }))));
+                        Focus::Sheet
                     }
                     ("Remove folder (apps go back to Home)", Some(Act::Folder(f))) => {
                         data::delete_folder(&f.id);
@@ -807,31 +816,6 @@ fn main() -> Result<(), slint::PlatformError> {
                 st.back
             }
             (Focus::Pick(_), _) => focus,
-            // Rename folder: type the name; Save or Cancel.
-            (Focus::Rename(i), "up") => Focus::Rename(i.saturating_sub(1)),
-            (Focus::Rename(i), "down") => Focus::Rename((i + 1).min(2)),
-            (Focus::Rename(_), "back") => st.back,
-            (Focus::Rename(_), "erase") => {
-                st.edit.pop();
-                focus
-            }
-            (Focus::Rename(i), "ok") => {
-                if i < 2 {
-                    if let Some(Act::Folder(f)) = &st.target {
-                        data::rename_folder(&f.id, &st.edit);
-                        reload = true;
-                    }
-                }
-                st.back
-            }
-            (Focus::Rename(_), k) => {
-                if let Some(t) = k.strip_prefix("char:").and_then(typed) {
-                    if st.edit.chars().count() + t.chars().count() <= 30 {
-                        st.edit.push_str(t);
-                    }
-                }
-                focus
-            }
             // Inside a folder: a grid of its apps; Back closes it.
             (Focus::Folder(i), "left") => Focus::Folder(i.saturating_sub(1)),
             (Focus::Folder(i), "right") => Focus::Folder((i + 1).min(folder_len.saturating_sub(1))),
@@ -913,6 +897,10 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                         "ok" => match top.selected() {
                             Some(id) => top.screen.ok(&id),
+                            None => sheet::Flow::Stay,
+                        },
+                        "hold" => match top.selected() {
+                            Some(id) => top.screen.hold(&id),
                             None => sheet::Flow::Stay,
                         },
                         "back" => top.screen.back(),

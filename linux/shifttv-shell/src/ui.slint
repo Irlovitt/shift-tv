@@ -14,9 +14,9 @@ export struct TileRow { title: string, kind: int, style: int, y: length, tiles: 
 export struct Av { face: string, color: color, label: string, active: bool, icon: int }
 // One line of a dialog, panel or page, placed by shifttv-shell (sheet.rs). kind 0 section; 1 buttons;
 // 2 stat; 3 meter; 4 circles; 5 text; 6 note; 7 alert; 8 name box; 9 PIN dots; 10 progress button;
-// 11 circle beside a button; 12 settings card; 13 quiet text; 22 list pills; 23 two-line button.
+// 11 circle beside a button; 12 settings card; 13 quiet text; 22 list pills; 23 two-line button; 24 keyboard keys.
 export struct SheetItem { kind: int, text: string, value: string, buttons: [string], sel: int, fraction: float, warn: bool,
-    y: length, h: length, avatars: [Av], size: length, centered: bool, busy: bool, widths: [length] }
+    y: length, h: length, avatars: [Av], size: length, centered: bool, busy: bool, widths: [length], xs: [length] }
 // style 0 Quick settings panel; 1 dialog; 2 page; 3 "Who's watching?"; 4 wide settings page.
 export struct SheetModel { style: int, width: length, height: length, title: string, items: [SheetItem], sel-y: length, sel-h: length, crumb: string }
 
@@ -83,7 +83,8 @@ component AppTile inherits Rectangle {
     }
     // While moving (hold OK → Move), the tile keeps a 3dp accent outline.
     if moving: Rectangle { x: 0; y: 0; width: 200px; height: 112.5px; border-radius: 12px; border-width: 3px; border-color: Fire.accent; transform-scale: selected ? 1.05 : 1.0; }
-    Text { x: 4px; y: 112.5px + 8px; width: 196px; text: tile.label; color: Fire.quiet; font-size: 14px; letter-spacing: 0.2px; overflow: elide; }
+    // A channel's name is already in its tile, so what's on now goes below.
+    Text { x: 4px; y: 112.5px + 8px; width: 196px; text: !tile.has-art && !tile.folder && tile.sub != "" ? tile.sub : tile.label; color: Fire.quiet; font-size: 14px; letter-spacing: 0.2px; overflow: elide; }
 }
 
 component PosterTile inherits Rectangle {
@@ -165,7 +166,7 @@ component SheetView inherits Rectangle {
         border-radius: m.style == 1 ? 16px : 0px;
         clip: true;
         // Picker: everything centered; others scroll to keep the highlight on screen.
-        property <length> top: m.style == 3 ? (self.height - m.height) / 2 : -max(0px, m.sel-y + m.sel-h + pad - self.height + pad);
+        property <length> top: m.style == 3 ? (self.height - m.height) / 2 : -min(max(0px, m.height - self.height), max(0px, m.sel-y + m.sel-h + pad - self.height + pad));
         Rectangle {
             x: m.style == 3 ? (parent.width - m.width) / 2 : m.style == 2 ? 96px - pad : m.style == 4 ? 64px - pad : 0px;
             y: parent.top; width: m.width; height: max(m.height, parent.height);
@@ -308,6 +309,21 @@ component SheetView inherits Rectangle {
                         if it.sel == 0: Rectangle { width: 2px; height: 24px; y: 13px; background: white; }
                     }
                 }
+                // A line of the on-screen keyboard: 8dp corners, 20sp characters, 14sp words.
+                if it.kind == 24: Rectangle {
+                    for b[bi] in it.buttons: Rectangle {
+                        property <bool> on: bi == it.sel;
+                        x: it.xs[bi]; y: 0; width: it.widths[bi]; height: 40px; border-radius: 8px;
+                        background: on ? Fire.on-surface : #49454fcc;
+                        border-width: on ? 3px : 0px; border-color: Fire.accent;
+                        drop-shadow-blur: on ? 12px : 0px; drop-shadow-color: on ? Fire.glow : transparent;
+                        Text {
+                            text: b; color: on ? Fire.inverse-on-surface : Fire.on-surface;
+                            font-size: b.character-count == 1 ? 20px : 14px; font-weight: 500;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                }
                 // PIN dots: 22dp, 14dp apart, centered.
                 if it.kind == 9: HorizontalLayout {
                     x: (parent.width - 4 * 22px - 3 * 14px) / 2; y: 0; height: 22px; spacing: 14px;
@@ -363,9 +379,6 @@ export component Shell inherits Window {
     in property <string> dialog-title;
     in property <[string]> dialog-items;
     in property <int> dialog-index;
-    // NameDialog: a name box above the buttons (highlighted when dialog-index is -1).
-    in property <bool> dialog-has-field;
-    in property <string> dialog-field;
     // Typing a name: printable keys and Backspace go to it.
     in property <bool> typing;
     // FolderView: the open folder's name and apps.
@@ -416,6 +429,8 @@ export component Shell inherits Window {
             reject
         }
         key-pressed(e) => {
+            // A remote's Menu button opens options, like holding OK.
+            if (e.text == Key.Menu) { if (!e.repeat) { key("hold"); } return accept; }
             if (e.text == Key.LeftArrow) { key("left"); return accept; }
             if (e.text == Key.RightArrow) { key("right"); return accept; }
             if (e.text == Key.UpArrow) { key("up"); return accept; }
@@ -602,24 +617,12 @@ export component Shell inherits Window {
         if dialog-open: Rectangle {
             background: #00000099;
             Rectangle {
-                property <length> field-h: dialog-has-field ? 50px + 10px : 0px;
-                width: 420px; height: min(600px, 24px + 28px + field-h + dialog-items.length * 50px + 24px);
+                width: 420px; height: min(600px, 24px + 28px + dialog-items.length * 50px + 24px);
                 x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
                 background: Fire.panel; border-radius: 16px; clip: true;
                 Text { x: 24px; y: 24px; text: dialog-title; color: white; font-size: 22px; overflow: elide; width: parent.width - 48px; }
-                // The name box: 1dp quiet outline, 8dp corners, 12dp padding, 20sp white text and a cursor.
-                if dialog-has-field: Rectangle {
-                    x: 24px; y: 24px + 28px + 10px; width: parent.width - 48px; height: 50px;
-                    border-radius: 8px; border-width: dialog-index == -1 ? 2px : 1px;
-                    border-color: dialog-index == -1 ? white : Fire.quiet;
-                    HorizontalLayout {
-                        x: 12px; width: parent.width - 24px; alignment: start;
-                        Text { text: dialog-field; color: white; font-size: 20px; vertical-alignment: center; overflow: elide; }
-                        if dialog-index == -1: Rectangle { width: 2px; height: 24px; y: 13px; background: white; }
-                    }
-                }
                 for d[di] in dialog-items: TvButton {
-                    x: 24px; y: 24px + 28px + 10px + field-h + di * 50px; width: parent.width - 48px;
+                    x: 24px; y: 24px + 28px + 10px + di * 50px; width: parent.width - 48px;
                     label: d; selected: di == dialog-index; centered: false;
                 }
             }

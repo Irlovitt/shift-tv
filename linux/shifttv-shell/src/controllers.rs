@@ -142,7 +142,7 @@ impl Screen for ControllersPage {
             }
         }
         v.push(Item::Quiet(
-            "For a game controller, put it in pairing mode (Xbox: hold the pair button on top; PlayStation: hold Share + PS; Switch Pro: hold the sync button), then choose Pair a controller. Controllers plugged in by USB work right away.".into(),
+            "For a remote, hold Home (Fire TV) or the buttons its manual gives until its light blinks. For a game controller, put it in pairing mode (Xbox: hold the pair button on top; PlayStation: hold Share + PS; Switch Pro: hold the sync button), then choose Pair a controller. The D-pad or left stick moves, A or Cross is OK, B or Circle is Back, and the Xbox, PS or Home button goes Home. Controllers plugged in by USB work right away.".into(),
         ));
         Sheet { style: Style::Wide(String::new(), None), title: "Controllers and remotes".into(), items: v }
     }
@@ -207,7 +207,7 @@ impl Screen for PairDialog {
             .collect();
         let mut v = vec![Item::Quiet(
             if searching {
-                "Searching\u{2026} Put your controller in pairing mode."
+                "Searching\u{2026} Put your remote or controller in pairing mode."
             } else if found.is_empty() {
                 "Nothing found. Check pairing mode and search again."
             } else {
@@ -231,14 +231,7 @@ impl Screen for PairDialog {
             if !valid(&mac) {
                 return Flow::Stay;
             }
-            say(format!("Pairing with {name}. Accept any code it shows."));
-            std::thread::spawn(move || {
-                let ok = Command::new("bluetoothctl").args(["pair", &mac]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("successful"));
-                let _ = Command::new("bluetoothctl").args(["trust", &mac]).output();
-                let _ = Command::new("bluetoothctl").args(["connect", &mac]).output();
-                say(if ok { format!("{name} is paired.") } else { format!("Couldn't pair with {name}. Try again.") });
-            });
-            return Flow::Close;
+            return Flow::Replace(Box::new(crate::pairing::start(&mac, &name)));
         }
         match id {
             "again" => {
